@@ -21,6 +21,8 @@ import com.kant.cardhub.trade.application.TradeApplicationService;
 import com.kant.cardhub.trade.domain.Trade;
 import com.kant.cardhub.trade.infrastructure.TradeRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -140,6 +142,54 @@ class MarketplacePostgresTest {
         assertThat(korean.items()).isEmpty();
         var manga = catalog.cards(null, null, null, null, VersionType.MANGA, false, null, null, "", 0, 10, key, CardLanguage.JA);
         assertThat(manga.items()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(GameCode.class)
+    @Transactional
+    void listsOnlyVerifiedEditionsAndTheirOwnPublicListings(GameCode gameCode) {
+        UUID seller = user();
+        UUID game = jdbc.queryForObject("SELECT id FROM card_games WHERE code = ?", UUID.class, gameCode.name());
+        var enSet = catalog.createSet(seller, game, "English Set", "EDITION:EN", null);
+        var jaSet = catalog.createSet(seller, game, "Japanese Set", "EDITION:JA", null);
+        var koSet = catalog.createSet(seller, game, "Korean Set", "EDITION:KO", null);
+        var enCard = catalog.createCard(seller, enSet.id(), "Comparable Card", "010", null, null, null, "R");
+        var jaCard = catalog.createCard(seller, jaSet.id(), "Comparable Card", "018", null, null, null, "R");
+        var koCard = catalog.createCard(seller, koSet.id(), "Comparable Card", "022", null, null, null, "R");
+        VersionType type = gameCode == GameCode.ONE_PIECE ? VersionType.MANGA : VersionType.PARALLEL;
+        var en = catalog.createVariant(seller, enCard.id(), "EN", "Art", "R", null, type, PrintType.HOLO, true);
+        var ja = catalog.createVariant(seller, jaCard.id(), "JA", "Art", "R", null, type, PrintType.HOLO, true);
+        var ko = catalog.createVariant(seller, koCard.id(), "KO", "Art", "R", null, type, PrintType.HOLO, true);
+        var normal = catalog.createVariant(seller, jaCard.id(), "JA", "Regular", "R", null, VersionType.NORMAL, PrintType.HOLO, true);
+        var otherArt = catalog.createVariant(seller, jaCard.id(), "JA", "Other Art", "R", null, type, PrintType.HOLO, true);
+        var englishEdition = new CatalogView.PrintingEdition(CardLanguage.EN, enCard.id(), en.id());
+        assertThat(catalog.variantEditions(en.id())).containsExactly(englishEdition);
+        assertThatThrownBy(() -> catalog.setEnglishEdition(seller, normal.id(), en.id()))
+                .isInstanceOf(com.kant.cardhub.common.error.BusinessException.class);
+        catalog.setEnglishEdition(seller, ja.id(), en.id());
+        catalog.setEnglishEdition(seller, ko.id(), en.id());
+
+        var editions = catalog.variantEditions(en.id());
+        assertThat(editions).containsExactlyInAnyOrder(englishEdition,
+                new CatalogView.PrintingEdition(CardLanguage.JA, jaCard.id(), ja.id()),
+                new CatalogView.PrintingEdition(CardLanguage.KO, koCard.id(), ko.id()));
+        assertThat(catalog.variantEditions(ja.id())).isEqualTo(editions);
+
+        Instant now = Instant.now();
+        var prices = Map.of(en.id(), 1000L, ja.id(), 2000L, ko.id(), 3000L, normal.id(), 4000L, otherArt.id(), 5000L);
+        for (var item : prices.entrySet()) {
+            listings.save(Listing.create(seller, item.getKey(), CardCondition.NEAR_MINT, null, null, item.getValue(), 0, now));
+        }
+        listings.flush();
+        for (var edition : editions) {
+            var page = listingApi.search(edition.variantId(), null, null, "total", null, null, null, false, false, 0, 20).data();
+            assertThat(page.items()).singleElement().satisfies(row -> {
+                assertThat(row.cardVariantId()).isEqualTo(edition.variantId());
+                assertThat(row.price()).isEqualTo(prices.get(edition.variantId()));
+            });
+        }
+        catalog.setEnglishEdition(seller, ja.id(), null);
+        assertThat(catalog.variantEditions(en.id())).noneMatch(edition -> edition.language() == CardLanguage.JA);
     }
 
     @Test

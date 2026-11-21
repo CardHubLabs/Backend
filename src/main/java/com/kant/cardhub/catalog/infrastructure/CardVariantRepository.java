@@ -16,6 +16,13 @@ import java.util.UUID;
 
 public interface CardVariantRepository extends JpaRepository<CardVariant, UUID> {
     List<CardVariant> findAllByCardIdOrderByLanguageAscVersionAsc(UUID cardId);
+    List<CardVariant> findAllByEnglishVariantId(UUID englishVariantId);
+
+    @Query("""
+            select s.gameId from CardVariant v, Card c, CardSet s
+            where v.id = :variantId and v.cardId = c.id and c.cardSetId = s.id
+            """)
+    UUID gameIdOf(@Param("variantId") UUID variantId);
 
     @Query(value = """
             select v

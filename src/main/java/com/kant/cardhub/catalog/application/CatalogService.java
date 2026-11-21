@@ -233,6 +233,53 @@ public class CatalogService {
         if (preparation != null) preparation.prepare(variant.getCardId(), false);
         return toVariant(variant);
     }
+
+    public List<CatalogView.PrintingEdition> variantEditions(UUID variantId) {
+        CardVariant selected = requireVariant(variantId);
+        CardVariant english = selected;
+        if (selected.getLanguage() != CardLanguage.EN) {
+            UUID englishId = selected.getEnglishVariantId();
+            if (englishId == null) return List.of(toPrintingEdition(selected));
+            english = requireVariant(englishId);
+        }
+        UUID gameId = variantRepository.gameIdOf(english.getId());
+        if (selected != english && !matchesEnglishEdition(english, selected, gameId)) {
+            return List.of(toPrintingEdition(selected));
+        }
+
+        Map<CardLanguage, CatalogView.PrintingEdition> editions = new EnumMap<>(CardLanguage.class);
+        editions.put(CardLanguage.EN, toPrintingEdition(english));
+        for (CardVariant variant : variantRepository.findAllByEnglishVariantId(english.getId())) {
+            if (matchesEnglishEdition(english, variant, gameId)) {
+                editions.put(variant.getLanguage(), toPrintingEdition(variant));
+            }
+        }
+        return List.copyOf(editions.values());
+    }
+
+    @Transactional
+    public CatalogView.PrintingEdition setEnglishEdition(UUID adminId, UUID variantId, UUID englishVariantId) {
+        CardVariant variant = requireVariant(variantId);
+        if (englishVariantId != null) {
+            CardVariant english = requireVariant(englishVariantId);
+            if (!matchesEnglishEdition(english, variant, variantRepository.gameIdOf(englishVariantId))) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "같은 게임과 판형의 영문판을 지정해 주세요.");
+            }
+        }
+        variant.setEnglishVariantId(englishVariantId, clock.instant());
+        log(adminId, "CATALOG_VARIANT_ENGLISH_EDITION", variantId);
+        return toPrintingEdition(variant);
+    }
+
+    private boolean matchesEnglishEdition(CardVariant english, CardVariant localized, UUID gameId) {
+        return english.getLanguage() == CardLanguage.EN && localized.getLanguage() != CardLanguage.EN
+                && english.getVersionType() == localized.getVersionType() && english.getPrintType() == localized.getPrintType()
+                && gameId != null && gameId.equals(variantRepository.gameIdOf(localized.getId()));
+    }
+
+    private static CatalogView.PrintingEdition toPrintingEdition(CardVariant variant) {
+        return new CatalogView.PrintingEdition(variant.getLanguage(), variant.getCardId(), variant.getId());
+    }
     @Transactional
     public CatalogView.CardDetail prepare(UUID cardId) {
         if (!cardRepository.existsById(cardId)) throw notFound("카드를 찾을 수 없습니다.");

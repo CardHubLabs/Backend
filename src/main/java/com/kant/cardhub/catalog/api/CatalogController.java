@@ -1,5 +1,6 @@
 package com.kant.cardhub.catalog.api;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.kant.cardhub.catalog.application.CatalogService;
 import com.kant.cardhub.catalog.application.CatalogView;
 import com.kant.cardhub.catalog.domain.CardLanguage;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -143,6 +145,13 @@ public class CatalogController {
     )
     public ApiResponse<CatalogView.Variant> variant(@PathVariable UUID variantId) {
         return ApiResponse.success(catalogService.variant(variantId));
+    }
+
+    @GetMapping("/catalog/variants/{variantId}/editions")
+    @SecurityRequirements
+    @Operation(summary = "확인된 카드 언어판 조회")
+    public ApiResponse<List<CatalogView.PrintingEdition>> variantEditions(@PathVariable UUID variantId) {
+        return ApiResponse.success(catalogService.variantEditions(variantId));
     }
 
     @GetMapping("/catalog/variants")
@@ -354,6 +363,17 @@ public class CatalogController {
         ));
     }
 
+    @PutMapping("/admin/catalog/variants/{variantId}/english-edition")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "확인된 영문판 대응 등록", description = "일러스트, 팩, 판형을 확인한 대응만 등록합니다. null은 기존 연결을 해제합니다.")
+    public ApiResponse<CatalogView.PrintingEdition> setEnglishEdition(
+            @CurrentUserId UUID adminId,
+            @PathVariable UUID variantId,
+            @RequestBody EnglishEditionRequest request
+    ) {
+        return ApiResponse.success(catalogService.setEnglishEdition(adminId, variantId, request.englishVariantId()));
+    }
+
     @PatchMapping("/admin/catalog/variants/{variantId}/listability")
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(
@@ -439,6 +459,8 @@ public class CatalogController {
 
     @Schema(description = "Variant 등록 가능 여부 변경 요청", example = "{\"isListable\":false}")
     public record VariantListabilityRequest(@NotNull Boolean isListable) {}
+
+    public record EnglishEditionRequest(@JsonProperty(required = true) UUID englishVariantId) {}
 
     @Schema(
             description = "카드 게임 수정 요청",

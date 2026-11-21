@@ -37,6 +37,9 @@ public class CardVariant {
     @Column(name = "source_image_id", length = 255)
     private String sourceImageId;
 
+    @Column(name = "english_variant_id")
+    private UUID englishVariantId;
+
     @Column(name = "effect", columnDefinition = "TEXT")
     private String effect;
 
@@ -135,6 +138,7 @@ public class CardVariant {
     public String getRarity() { return rarity; }
     public String getImageUrl() { return imageUrl; }
     public String getSourceImageId() { return sourceImageId; }
+    public UUID getEnglishVariantId() { return englishVariantId; }
     public String getEffect() { return effect; }
     public String getGameAttributes() { return gameAttributes; }
     public VersionType getVersionType() { return versionType; }
@@ -179,6 +183,11 @@ public class CardVariant {
 
     public void setListable(boolean listable, Instant now) {
         this.listable = listable;
+        this.updatedAt = Objects.requireNonNull(now);
+    }
+
+    public void setEnglishVariantId(UUID englishVariantId, Instant now) {
+        this.englishVariantId = englishVariantId;
         this.updatedAt = Objects.requireNonNull(now);
     }
 
