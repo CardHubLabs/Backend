@@ -1,8 +1,10 @@
 package com.kant.cardhub.market.api;
 
 import com.kant.cardhub.common.api.ApiResponse;
+import com.kant.cardhub.listing.domain.CardCondition;
+import com.kant.cardhub.listing.domain.Grading;
 import com.kant.cardhub.market.application.MarketApplicationService;
-import com.kant.cardhub.market.domain.MarketPriceStat;
+import com.kant.cardhub.market.application.MarketSegments;
 import com.kant.cardhub.trade.domain.Trade;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,14 +21,57 @@ import java.util.UUID;
 public class MarketController {
 
     private final MarketApplicationService marketService;
+    private final com.kant.cardhub.market.application.MarketSegments segments;
+    private final com.kant.cardhub.market.reference.ReferencePriceStore references;
 
-    public MarketController(MarketApplicationService marketService) {
+    public MarketController(MarketApplicationService marketService, com.kant.cardhub.market.application.MarketSegments segments, com.kant.cardhub.market.reference.ReferencePriceStore references) {
         this.marketService = marketService;
+        this.segments = segments; this.references = references;
     }
 
     @GetMapping
-    public ApiResponse<MarketResponse> market(@PathVariable UUID variantId) {
-        return ApiResponse.success(MarketResponse.from(marketService.get(variantId)));
+    public ApiResponse<MarketResponse> market(@PathVariable UUID variantId,
+            @RequestParam(required=false) String condition, @RequestParam(required=false) String gradingCompany,
+            @RequestParam(required=false) String grade, @RequestParam(required=false) String label) {
+        marketService.get(variantId);
+        boolean selected = condition != null || gradingCompany != null || grade != null || label != null;
+        if (selected) validateComparison(condition, gradingCompany, grade, label);
+        var all = segments.get(variantId);
+        var choice = selected ? all.stream().filter(v -> java.util.Objects.equals(condition,v.condition())
+                && java.util.Objects.equals(gradingCompany,v.gradingCompany()) && java.util.Objects.equals(grade,v.grade())
+                && java.util.Objects.equals(label,v.label())).findFirst().orElse(null) : null;
+        return ApiResponse.success(new MarketResponse(variantId,
+                choice==null?null:choice.recentPrice(),choice==null?null:choice.average7d(),choice==null?null:choice.median7d(),
+                choice==null?null:choice.average30d(),choice==null?null:choice.median30d(),choice==null?null:choice.average90d(),
+                choice==null?null:choice.median90d(),choice==null?null:choice.activeLowestPrice(),
+                choice==null?(selected?0:all.stream().mapToLong(v->v.volume30d()).sum()):choice.volume30d(), java.time.Instant.now(), all));
+    }
+
+    @GetMapping("/history")
+    public ApiResponse<MarketSegments.History> history(@PathVariable UUID variantId,
+            @RequestParam(required = false) String condition, @RequestParam(required = false) String gradingCompany,
+            @RequestParam(required = false) String grade, @RequestParam(required = false) String label) {
+        validateComparison(condition, gradingCompany, grade, label);
+        marketService.get(variantId);
+        return ApiResponse.success(segments.history(variantId, condition, gradingCompany, grade, label));
+    }
+
+    private static void validateComparison(String condition, String company, String grade, String label) {
+        if (condition != null) {
+            CardCondition.valueOf(condition);
+            if (company != null || grade != null || label != null) {
+                throw new IllegalArgumentException("일반 카드에는 감정 정보를 지정할 수 없습니다.");
+            }
+        } else {
+            Grading.validateGrade(company, grade);
+        }
+    }
+
+    @GetMapping("/reference-prices")
+    public ApiResponse<java.util.List<com.kant.cardhub.market.reference.ReferencePriceStore.Quote>> referencePrices(
+            @PathVariable UUID variantId, @RequestParam(required=false) String gradingCompany, @RequestParam(required=false) String grade, @RequestParam(required=false) String label) {
+        marketService.get(variantId);
+        return ApiResponse.success(gradingCompany == null && grade == null && label == null ? references.get(variantId) : java.util.List.of());
     }
 
     @GetMapping("/trades")
@@ -49,22 +94,15 @@ public class MarketController {
             Long median90d,
             Long activeLowestPrice,
             long volume30d,
-            Instant calculatedAt
+            Instant calculatedAt,
+            java.util.List<com.kant.cardhub.market.application.MarketSegments.Segment> segments
     ) {
-        static MarketResponse from(MarketPriceStat stat) {
-            return new MarketResponse(
-                    stat.getCardVariantId(), stat.getRecentPrice(),
-                    stat.getAverage7d(), stat.getMedian7d(),
-                    stat.getAverage30d(), stat.getMedian30d(),
-                    stat.getAverage90d(), stat.getMedian90d(),
-                    stat.getActiveLowestPrice(), stat.getVolume30d(),
-                    stat.getCalculatedAt());
-        }
+
     }
 
-    public record TradeResponse(UUID id, UUID listingId, long price, Instant occurredAt) {
+    public record TradeResponse(UUID id, UUID listingId, long price, Instant occurredAt, com.kant.cardhub.listing.domain.CardCondition condition, com.kant.cardhub.listing.domain.Grading grading) {
         static TradeResponse from(Trade trade) {
-            return new TradeResponse(trade.getId(), trade.getListingId(), trade.getPrice(), trade.getOccurredAt());
+            return new TradeResponse(trade.getId(), trade.getListingId(), trade.getPrice(), trade.getOccurredAt(), trade.getCardCondition(), trade.getGrading());
         }
     }
 }

@@ -1,0 +1,10 @@
+# Keep the build context limited to files read by the Dockerfile.
+**
+!Dockerfile
+!gradlew
+!gradle/
+!gradle/**
+!settings.gradle
+!build.gradle
+!src/
+!src/**

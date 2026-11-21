@@ -72,7 +72,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                                  where li.listing_id = l.id
                                  order by li.sort_order, li.id
                                  limit 1) as primary_image_storage_key,
-                               l.moderation_status
+                               l.moderation_status, l.grading_company, l.grading_grade, l.grading_label, l.grading_cert_number
                           from listings l
                           join card_variants cv on cv.id = l.card_variant_id
                           join cards c on c.id = cv.card_id
@@ -98,8 +98,9 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                     String.valueOf(row[3]),
                     ((Number) row[4]).longValue(),
                     ((Number) row[5]).longValue(),
-                    String.valueOf(row[7]),
-                    row[8] == null ? null : String.valueOf(row[8])
+                    row[7] == null ? null : String.valueOf(row[7]),
+                    row[8] == null ? null : String.valueOf(row[8]),
+                    row[10] == null ? null : new com.kant.cardhub.listing.domain.Grading((String) row[10], (String) row[11], (String) row[12], (String) row[13])
             ));
         }
         if (byId.size() != listingIds.size()) {

@@ -37,8 +37,11 @@ public class OrderItem {
     @Column(name = "source_offer_id")
     private UUID sourceOfferId;
 
-    @Column(name = "card_condition_snapshot", nullable = false, length = 40)
+    @Column(name = "card_condition_snapshot", length = 40)
     private String cardConditionSnapshot;
+
+    @jakarta.persistence.Embedded
+    private com.kant.cardhub.listing.domain.Grading grading;
 
     @Column(name = "shipping_fee_snapshot", nullable = false)
     private long shippingFeeSnapshot;
@@ -61,6 +64,7 @@ public class OrderItem {
         this.unitPrice = draft.price();
         this.sourceOfferId = draft.sourceOfferId();
         this.cardConditionSnapshot = draft.cardConditionSnapshot();
+        this.grading = draft.grading();
         this.shippingFeeSnapshot = draft.shippingFee();
         this.primaryImageStorageKey = draft.primaryImageStorageKey();
         this.createdAt = now;
@@ -87,6 +91,7 @@ public class OrderItem {
     }
 
     public UUID getSourceOfferId() { return sourceOfferId; }
+    public com.kant.cardhub.listing.domain.Grading getGrading() { return grading; }
     public String getCardConditionSnapshot() { return cardConditionSnapshot; }
     public long getShippingFeeSnapshot() { return shippingFeeSnapshot; }
     public String getPrimaryImageStorageKey() { return primaryImageStorageKey; }

@@ -1,5 +1,6 @@
 package com.kant.cardhub.listing.application;
 
+import com.kant.cardhub.catalog.application.CatalogView;
 import com.kant.cardhub.listing.domain.CardCondition;
 import com.kant.cardhub.listing.domain.ListingEffectiveStatus;
 import com.kant.cardhub.listing.domain.ListingModerationStatus;
@@ -14,7 +15,7 @@ public final class ListingView {
     private ListingView() {
     }
 
-    public record Image(UUID id, String url, int sortOrder) {}
+    public record Image(UUID id, String url, int sortOrder, String thumbnailUrl) {}
 
     @Schema(name = "ListingSummary", description = "목록용 매물 응답")
     public record Summary(
@@ -35,7 +36,14 @@ public final class ListingView {
             Instant blockedAt,
             String blockedReason,
             String primaryImageUrl,
-            Instant createdAt
+            Instant createdAt,
+            com.kant.cardhub.listing.domain.Grading grading,
+            CatalogView.VariantCard card,
+            String sellerNickname,
+            Double sellerRating,
+            Long sellerReviewCount,
+            Long photoCount,
+            String description
     ) {}
 
     @Schema(name = "ListingDetail", description = "상세용 매물 응답")
@@ -59,7 +67,9 @@ public final class ListingView {
             String blockedReason,
             List<Image> images,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            com.kant.cardhub.listing.domain.Grading grading,
+            CatalogView.VariantCard card
     ) {}
 
     public record Page<T>(List<T> items, int page, int size, long totalElements, int totalPages) {}

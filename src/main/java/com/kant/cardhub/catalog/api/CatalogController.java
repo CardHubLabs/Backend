@@ -2,6 +2,7 @@ package com.kant.cardhub.catalog.api;
 
 import com.kant.cardhub.catalog.application.CatalogService;
 import com.kant.cardhub.catalog.application.CatalogView;
+import com.kant.cardhub.catalog.domain.CardLanguage;
 import com.kant.cardhub.catalog.domain.GameCode;
 import com.kant.cardhub.catalog.domain.PrintType;
 import com.kant.cardhub.catalog.domain.VersionType;
@@ -59,6 +60,17 @@ public class CatalogController {
         return ApiResponse.success(catalogService.sets(gameId));
     }
 
+    @GetMapping("/catalog/packs")
+    @SecurityRequirements
+    public ApiResponse<List<CatalogView.Pack>> packs(
+            @RequestParam(required = false) GameCode gameCode,
+            @RequestParam(required = false) @Size(max = 100) String packKey,
+            @RequestParam(required = false) UUID setId,
+            @RequestParam(required = false) VersionType versionType
+    ) {
+        return ApiResponse.success(catalogService.packs(gameCode, packKey, setId, versionType));
+    }
+
     @GetMapping("/catalog/cards")
     @SecurityRequirements
     @Operation(
@@ -72,12 +84,35 @@ public class CatalogController {
     )
     public ApiResponse<CatalogView.Page<CatalogView.CardSummary>> cards(
             @RequestParam(required = false) UUID setId,
+            @RequestParam(required = false) @Size(max = 100) String packKey,
+            @RequestParam(required = false) CardLanguage language,
+            @RequestParam(required = false) GameCode gameCode,
             @Parameter(description = "한·일·영 카드 이름 또는 카드 번호", example = "피카츄")
             @RequestParam(required = false) @Size(max = 100) String query,
+            @RequestParam(required = false) @Size(max = 100) String rarity,
+            @RequestParam(required = false) VersionType versionType,
+            @RequestParam(defaultValue = "false") boolean onlyListed,
+            @RequestParam(required = false) @Min(0) Long minPrice,
+            @RequestParam(required = false) @Min(0) Long maxPrice,
+            @RequestParam(defaultValue = "") @Size(max = 20) String sort,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
-        return ApiResponse.success(catalogService.cards(setId, query, page, size));
+        return ApiResponse.success(catalogService.cards(
+                setId, gameCode, query, rarity, versionType, onlyListed, minPrice, maxPrice, sort, page, size, packKey, language));
+    }
+
+    @GetMapping("/catalog/cards/rarities")
+    @SecurityRequirements
+    public ApiResponse<List<String>> rarities(@RequestParam GameCode gameCode) {
+        return ApiResponse.success(catalogService.rarities(gameCode));
+    }
+
+    @PostMapping("/catalog/cards/{cardId}/prepare")
+    @SecurityRequirements
+    public org.springframework.http.ResponseEntity<ApiResponse<CatalogView.CardDetail>> prepare(@PathVariable UUID cardId) {
+        var card = catalogService.prepare(cardId);
+        return org.springframework.http.ResponseEntity.status("READY".equals(card.detailStatus()) ? 200 : 202).body(ApiResponse.success(card));
     }
 
     @GetMapping("/catalog/cards/{cardId}")

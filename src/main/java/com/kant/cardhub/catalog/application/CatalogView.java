@@ -15,6 +15,9 @@ public final class CatalogView {
 
     public record Game(UUID id, String name, String slug, GameCode code) {}
     public record Set(UUID id, UUID gameId, String name, String code, LocalDate releasedAt) {}
+    public record Pack(String key, GameCode gameCode, String nameKo, List<UUID> setIds, List<PackEdition> editions) {}
+    public record PackEdition(CardLanguage language, List<UUID> setIds, long cardCount, long listedCardCount) {}
+    public record EditionAsk(CardLanguage language, long price, UUID variantId) {}
     public record CardSummary(
             UUID id,
             UUID cardSetId,
@@ -23,7 +26,16 @@ public final class CatalogView {
             String nameKo,
             String nameEn,
             String nameJa,
-            String rarity
+            String rarity,
+            String detailStatus,
+            String imageUrl,
+            String thumbnailUrl,
+            GameCode gameCode,
+            String setName,
+            Long activeLowestAsk,
+            String setNameKo,
+            List<EditionAsk> activeAsks,
+            UUID editionVariantId
     ) {}
     public record Variant(
             UUID id,
@@ -34,7 +46,11 @@ public final class CatalogView {
             UUID cardId,
             VersionType versionType,
             PrintType printType,
-            boolean listable
+            boolean listable,
+            String sourceImageId,
+            String effect,
+            String gameAttributes,
+            String thumbnailUrl
     ) {}
     public record CardDetail(
             UUID id,
@@ -45,7 +61,14 @@ public final class CatalogView {
             String nameEn,
             String nameJa,
             String rarity,
-            List<Variant> variants
+            List<Variant> variants,
+            String detailStatus,
+            String imageUrl,
+            String thumbnailUrl,
+            GameCode gameCode,
+            String setName,
+            String setNameKo
     ) {}
+    public record VariantCard(UUID id, String name, CardLanguage language, String version, PrintType printType) {}
     public record Page<T>(List<T> items, int page, int size, long totalElements, int totalPages) {}
 }

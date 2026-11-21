@@ -40,28 +40,9 @@ public class MarketApplicationService {
     @Transactional
     public MarketPriceStat refresh(UUID variantId) {
         Instant now = clock.instant();
-        MarketPriceStatRepository.MarketAggregate aggregate = statRepository.aggregate(
-                variantId,
-                now.minus(Duration.ofDays(7)),
-                now.minus(Duration.ofDays(30)),
-                now.minus(Duration.ofDays(90))
-        );
-        Long lowest = statRepository.findActiveLowestPrice(variantId);
-
-        MarketPriceStat stat = statRepository.findById(variantId)
-                .orElseGet(() -> MarketPriceStat.create(variantId));
-        stat.refresh(
-                aggregate.getRecentPrice(),
-                aggregate.getAverage7d(),
-                aggregate.getMedian7d(),
-                aggregate.getAverage30d(),
-                aggregate.getMedian30d(),
-                aggregate.getAverage90d(),
-                aggregate.getMedian90d(),
-                lowest,
-                aggregate.getVolume30d(),
-                now
-        );
+        // Legacy cache retains volume only. Comparable prices are computed by MarketSegments.
+        MarketPriceStat stat = statRepository.findById(variantId).orElseGet(() -> MarketPriceStat.create(variantId));
+        stat.refresh(null,null,null,null,null,null,null,null,tradeRepository.countSince(variantId, now.minus(Duration.ofDays(30))),now);
         return statRepository.save(stat);
     }
 

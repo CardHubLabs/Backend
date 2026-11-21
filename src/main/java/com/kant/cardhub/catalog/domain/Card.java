@@ -33,8 +33,14 @@ public class Card {
 
     @Column(length = 100)
     private String rarity;
+    @Column(name="detail_status",nullable=false,length=20)
+    private String detailStatus = "READY";
+    @Column(name="image_url",length=1000)
+    private String imageUrl;
+    @Column(name="thumbnail_url",length=1000)
+    private String thumbnailUrl;
 
-    @Column(name = "card_number", nullable = false, length = 50)
+    @Column(name = "card_number", length = 50)
     private String cardNumber;
 
     @Column(name = "created_at", nullable = false)
@@ -95,6 +101,9 @@ public class Card {
     public String getNameKo() { return nameKo; }
     public String getNameEn() { return nameEn; }
     public String getNameJa() { return nameJa; }
+    public String getDetailStatus() { return detailStatus; }
+    public String getImageUrl() { return imageUrl; }
+    public String getThumbnailUrl() { return thumbnailUrl; }
     public String getRarity() { return rarity; }
     public String getCardNumber() { return cardNumber; }
     public Instant getCreatedAt() { return createdAt; }

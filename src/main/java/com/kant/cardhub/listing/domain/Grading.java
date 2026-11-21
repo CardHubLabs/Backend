@@ -1,0 +1,43 @@
+package com.kant.cardhub.listing.domain;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embeddable;
+import java.util.Map;
+import java.util.Set;
+
+/** Seller-supplied grading information; this is not an authentication result. */
+@Embeddable
+public class Grading {
+    private static final Map<String, Set<String>> SCALES = Map.of(
+        "PSA", Set.of("10","9","8","7","6","5","4","3","2","1","AUTH"),
+        "BGS", Set.of("10","9.5","9","8.5","8","7.5","7","6.5","6","5"),
+        "CGC", Set.of("10","9.5","9","8.5","8","7.5","7","6.5","6","5"),
+        "SGC", Set.of("10","9.5","9","8.5","8","7.5","7","6","5","4"));
+    @Column(name="grading_company", length=10) private String company;
+    @Column(name="grading_grade", length=10) private String grade;
+    @Column(name="grading_label", length=50) private String label;
+    @Column(name="grading_cert_number", length=30) private String certNumber;
+    protected Grading() {}
+    @JsonCreator
+    public Grading(@JsonProperty("company") String company, @JsonProperty("grade") String grade,
+                   @JsonProperty("label") String label, @JsonProperty("certNumber") String certNumber) {
+        this.company=clean(company); this.grade=clean(grade); this.label=clean(label);
+        this.certNumber=clean(certNumber);
+        if (this.certNumber!=null && this.certNumber.startsWith("#")) this.certNumber=clean(this.certNumber.substring(1));
+        validateGrade(this.company,this.grade);
+        if (this.label!=null && this.label.length()>50) throw new IllegalArgumentException("감정 라벨은 50자 이하입니다.");
+        if (("PSA".equals(this.company) && this.certNumber==null) || (this.certNumber!=null && !this.certNumber.matches("[0-9]{6,10}")))
+            throw new IllegalArgumentException("감정 인증번호는 6~10자리 숫자여야 합니다. PSA는 인증번호가 필수입니다.");
+    }
+    public String getCompany(){return company;} public String getGrade(){return grade;}
+    public String getLabel(){return label;} public String getCertNumber(){return certNumber;}
+    public static void validateGrade(String company,String grade) {
+        if(!SCALES.getOrDefault(company==null?"":company,Set.of()).contains(grade==null?"":grade)) throw new IllegalArgumentException("감정사와 등급을 확인해 주세요.");
+    }
+    public static void validate(CardCondition condition, Grading grading) {
+        if ((condition==null)==(grading==null)) throw new IllegalArgumentException("일반 카드 상태 또는 감정 정보 중 하나를 입력해 주세요.");
+    }
+    private static String clean(String s){return s==null||s.isBlank()?null:s.trim();}
+}

@@ -34,6 +34,15 @@ public class CardVariant {
     @Column(name = "image_url", length = 1000)
     private String imageUrl;
 
+    @Column(name = "source_image_id", length = 255)
+    private String sourceImageId;
+
+    @Column(name = "effect", columnDefinition = "TEXT")
+    private String effect;
+
+    @Column(name = "game_attributes", columnDefinition = "TEXT")
+    private String gameAttributes;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "version_type", nullable = false, length = 30)
     private VersionType versionType;
@@ -125,6 +134,9 @@ public class CardVariant {
     public String getVersion() { return version; }
     public String getRarity() { return rarity; }
     public String getImageUrl() { return imageUrl; }
+    public String getSourceImageId() { return sourceImageId; }
+    public String getEffect() { return effect; }
+    public String getGameAttributes() { return gameAttributes; }
     public VersionType getVersionType() { return versionType; }
     public PrintType getPrintType() { return printType; }
     public boolean isListable() { return listable; }

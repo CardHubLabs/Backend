@@ -23,7 +23,12 @@ public interface TradeCreationPort {
             UUID orderItemId,
             UUID listingId,
             UUID cardVariantId,
-            long price
+            long price,
+            String cardCondition,
+            com.kant.cardhub.listing.domain.Grading grading
     ) {
+        public ConfirmedItem(UUID orderItemId, UUID listingId, UUID cardVariantId, long price) {
+            this(orderItemId, listingId, cardVariantId, price, null, null);
+        }
     }
 }

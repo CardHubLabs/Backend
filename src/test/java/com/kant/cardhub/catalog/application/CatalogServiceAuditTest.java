@@ -46,6 +46,7 @@ class CatalogServiceAuditTest {
     @Mock private CardSetRepository setRepository;
     @Mock private CardRepository cardRepository;
     @Mock private CardVariantRepository variantRepository;
+    @Mock private CatalogPacks catalogPacks;
 
     private CatalogService service;
     private Logger auditLogger;
@@ -58,7 +59,8 @@ class CatalogServiceAuditTest {
                 setRepository,
                 cardRepository,
                 variantRepository,
-                Clock.fixed(NOW, ZoneOffset.UTC)
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                catalogPacks
         );
         auditLogger = (Logger) LoggerFactory.getLogger("CARDHUB_ADMIN_AUDIT");
         auditAppender = new ListAppender<>();

@@ -2,5 +2,7 @@ package com.kant.cardhub.catalog.domain;
 
 public enum PrintType {
     NORMAL,
-    HOLO
+    HOLO,
+    REVERSE_HOLO,
+    UNKNOWN
 }

@@ -90,6 +90,12 @@ public class S3ObjectStorageAdapter implements ObjectStoragePort {
         return base + "/" + storageKey;
     }
 
+    @Override public byte[] read(String key) {
+        return s3Client.getObjectAsBytes(GetObjectRequest.builder().bucket(properties.bucket()).key(key).build()).asByteArray();
+    }
+    @Override public void write(String key,String contentType,byte[] bytes) {
+        s3Client.putObject(PutObjectRequest.builder().bucket(properties.bucket()).key(key).contentType(contentType).build(),software.amazon.awssdk.core.sync.RequestBody.fromBytes(bytes));
+    }
     @Override
     public void delete(String storageKey) {
         s3Client.deleteObject(DeleteObjectRequest.builder()

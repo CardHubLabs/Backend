@@ -29,7 +29,7 @@ public class TradeApplicationService implements TradeCreationPort, RefundTradePo
             Trade trade = tradeRepository.findByOrderItemId(item.orderItemId()).orElseGet(() ->
                     tradeRepository.save(Trade.create(
                             order.orderId(), item.orderItemId(), item.listingId(), item.cardVariantId(),
-                            order.buyerId(), order.sellerId(), item.price(), occurredAt)));
+                            order.buyerId(), order.sellerId(), item.price(), occurredAt, item.cardCondition(), item.grading())));
             result.add(trade.getId());
         }
         return List.copyOf(result);

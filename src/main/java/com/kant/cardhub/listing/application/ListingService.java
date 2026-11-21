@@ -1,6 +1,7 @@
 package com.kant.cardhub.listing.application;
 
 import com.kant.cardhub.catalog.application.CatalogService;
+import com.kant.cardhub.catalog.application.CatalogView;
 import com.kant.cardhub.common.error.BusinessException;
 import com.kant.cardhub.common.error.ErrorCode;
 import com.kant.cardhub.listing.domain.CardCondition;
@@ -14,6 +15,7 @@ import com.kant.cardhub.storage.application.ObjectStoragePort;
 import com.kant.cardhub.storage.application.UploadService;
 import com.kant.cardhub.storage.application.UploadView;
 import com.kant.cardhub.user.application.ActiveUserLock;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,8 @@ public class ListingService {
     private final Clock clock;
     private final List<ListingEventPort> eventPorts;
     private final ActiveUserLock activeUserLock;
+    @Value("${CARDHUB_LISTING_PUBLICATION_ENABLED:true}")
+    private boolean publicationEnabled = true;
 
     public ListingService(
             ListingRepository listingRepository,
@@ -65,6 +69,11 @@ public class ListingService {
             Long minPrice,
             Long maxPrice,
             String sort,
+            String tier,
+            String gradingCompany,
+            String grade,
+            boolean freeShipping,
+            boolean photoOnly,
             int page,
             int size
     ) {
@@ -75,14 +84,24 @@ public class ListingService {
                 cardVariantId,
                 minPrice,
                 maxPrice,
-                PageRequest.of(page, size, publicSort(sort))
+                sort,
+                tier,
+                gradingCompany,
+                grade,
+                freeShipping,
+                photoOnly,
+                PageRequest.of(page, size)
         );
-        Map<UUID, ListingImage> primaryImages = primaryImages(result.getContent());
-        List<ListingView.Summary> content = result.getContent().stream()
-                .map(listing -> toSummary(listing, primaryImages.get(listing.getId())))
-                .toList();
+        var rows = result.getContent();
+        var listings = rows.stream().map(ListingRepository.PublicListing::getListing).toList();
+        var images = primaryImages(listings);
+        var cards = catalogService.cardsForVariants(listings.stream().map(Listing::getCardVariantId).distinct().toList());
+        var items = rows.stream().map(row -> {
+            Listing listing = row.getListing();
+            return toSummary(listing, images.get(listing.getId()), cards.get(listing.getCardVariantId()), row);
+        }).toList();
         return new ListingView.Page<>(
-                content, result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()
+                items, result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()
         );
     }
 
@@ -102,11 +121,15 @@ public class ListingService {
                 ListingStatus.DELETED,
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
         );
-        Map<UUID, ListingImage> primaryImages = primaryImages(result.getContent());
         return new ListingView.Page<>(
-                result.getContent().stream().map(item -> toSummary(item, primaryImages.get(item.getId()))).toList(),
+                summaries(result.getContent()),
                 result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()
         );
+    }
+
+    @Transactional
+    public ListingView.Detail create(UUID sellerId, UUID cardVariantId, CardCondition condition, String description, long price, long shippingFee, List<UUID> uploads) {
+        return create(sellerId, cardVariantId, condition, null, description, price, shippingFee, uploads);
     }
 
     @Transactional
@@ -114,24 +137,26 @@ public class ListingService {
             UUID sellerId,
             UUID cardVariantId,
             CardCondition condition,
+            com.kant.cardhub.listing.domain.Grading grading,
             String description,
             long price,
             long shippingFee,
             List<UUID> uploadSessionIds
     ) {
+        requirePublication();
         activeUserLock.requireActive(sellerId);
         catalogService.requireListable(cardVariantId);
         List<UploadView.Attachment> attachments = uploadService.attachUploads(sellerId, uploadSessionIds);
         Instant now = clock.instant();
         Listing listing = listingRepository.save(Listing.create(
-                sellerId, cardVariantId, condition, description, price, shippingFee, now
+                sellerId, cardVariantId, condition, grading, description, price, shippingFee, now
         ));
         List<ListingImage> images = new ArrayList<>(attachments.size());
         for (int index = 0; index < attachments.size(); index++) {
             UploadView.Attachment attachment = attachments.get(index);
-            images.add(ListingImage.create(
-                    listing.getId(), attachment.uploadSessionId(), attachment.storageKey(), index, now
-            ));
+            ListingImage image=ListingImage.create(listing.getId(),attachment.uploadSessionId(),attachment.storageKey(),index,now);
+            image.setThumbnailStorageKey(attachment.thumbnailStorageKey());
+            images.add(image);
         }
         imageRepository.saveAll(images);
         eventPorts.forEach(port -> port.onPublished(
@@ -141,10 +166,16 @@ public class ListingService {
     }
 
     @Transactional
+    public ListingView.Detail update(UUID sellerId, UUID listingId, CardCondition condition, String description, long price, long shippingFee) {
+        return update(sellerId, listingId, condition, null, description, price, shippingFee);
+    }
+
+    @Transactional
     public ListingView.Detail update(
             UUID sellerId,
             UUID listingId,
             CardCondition condition,
+            com.kant.cardhub.listing.domain.Grading grading,
             String description,
             long price,
             long shippingFee
@@ -152,7 +183,7 @@ public class ListingService {
         activeUserLock.requireActive(sellerId);
         Listing listing = find(listingId);
         long previousPrice = listing.getPrice();
-        listing.update(sellerId, condition, description, price, shippingFee, clock.instant());
+        listing.update(sellerId, condition, grading, description, price, shippingFee, clock.instant());
         if (previousPrice != price) {
             eventPorts.forEach(port -> port.onPriceChanged(
                     listing.getId(), listing.getCardVariantId(), listing.getSellerId(), previousPrice, price
@@ -171,6 +202,7 @@ public class ListingService {
 
     @Transactional
     public ListingView.Detail activate(UUID sellerId, UUID listingId) {
+        requirePublication();
         activeUserLock.requireActive(sellerId);
         Listing listing = find(listingId);
         listing.activate(sellerId, clock.instant());
@@ -199,6 +231,12 @@ public class ListingService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
     }
 
+    private void requirePublication() {
+        if (!publicationEnabled) {
+            throw new BusinessException(ErrorCode.BUSINESS_RULE_VIOLATION, "현재 매물 등록과 재공개가 중단되어 있습니다.");
+        }
+    }
+
     private ListingView.Detail toDetail(Listing listing) {
         return toDetail(listing, imageRepository.findAllByListingIdOrderBySortOrderAsc(listing.getId()));
     }
@@ -209,24 +247,38 @@ public class ListingService {
                 listing.getDescription(), listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
                 listing.getModerationStatus(), listing.getEffectiveStatus(), listing.getBlockedAt(),
                 listing.getBlockedReason(),
-                images.stream().map(this::toImage).toList(), listing.getCreatedAt(), listing.getUpdatedAt()
+                images.stream().map(this::toImage).toList(), listing.getCreatedAt(), listing.getUpdatedAt(), listing.getGrading(),
+                catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId())
         );
     }
 
-    private ListingView.Summary toSummary(Listing listing, ListingImage primaryImage) {
+    private List<ListingView.Summary> summaries(List<Listing> listings) {
+        var images = primaryImages(listings);
+        var cards = catalogService.cardsForVariants(listings.stream().map(Listing::getCardVariantId).distinct().toList());
+        return listings.stream().map(listing -> toSummary(listing, images.get(listing.getId()), cards.get(listing.getCardVariantId()), null)).toList();
+    }
+
+    private ListingView.Summary toSummary(Listing listing, ListingImage primaryImage, CatalogView.VariantCard card,
+                                          ListingRepository.PublicListing publicListing) {
         return new ListingView.Summary(
                 listing.getId(), listing.getSellerId(), listing.getCardVariantId(), listing.getCardCondition(),
                 listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
                 listing.getModerationStatus(), listing.getEffectiveStatus(), listing.getBlockedAt(),
                 listing.getBlockedReason(),
-                primaryImage == null ? null : objectStorage.publicUrl(primaryImage.getStorageKey()),
-                listing.getCreatedAt()
+                primaryImage == null ? null : objectStorage.publicUrl(primaryImage.getThumbnailStorageKey()==null?primaryImage.getStorageKey():primaryImage.getThumbnailStorageKey()),
+                listing.getCreatedAt(), listing.getGrading(), card,
+                publicListing == null ? null : publicListing.getSellerNickname(),
+                publicListing == null ? null : publicListing.getSellerRating(),
+                publicListing == null ? null : publicListing.getSellerReviewCount(),
+                publicListing == null ? null : publicListing.getPhotoCount(),
+                listing.getDescription()
         );
     }
 
     private ListingView.Image toImage(ListingImage image) {
         return new ListingView.Image(
-                image.getId(), objectStorage.publicUrl(image.getStorageKey()), image.getSortOrder()
+                image.getId(), objectStorage.publicUrl(image.getStorageKey()), image.getSortOrder(),
+                objectStorage.publicUrl(image.getThumbnailStorageKey()==null?image.getStorageKey():image.getThumbnailStorageKey())
         );
     }
 
@@ -237,12 +289,6 @@ public class ListingService {
                 listings.stream().map(Listing::getId).toList()
         ).forEach(image -> result.putIfAbsent(image.getListingId(), image));
         return result;
-    }
-
-    private static Sort publicSort(String sort) {
-        if ("priceAsc".equals(sort)) return Sort.by(Sort.Direction.ASC, "price").and(Sort.by("id"));
-        if ("priceDesc".equals(sort)) return Sort.by(Sort.Direction.DESC, "price").and(Sort.by("id"));
-        return Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id").descending());
     }
 
     private static void validateRange(Long minPrice, Long maxPrice) {
