@@ -18,6 +18,15 @@ import java.util.UUID;
 @Repository
 public class JpaListingReservationAdapter implements ListingReservationPort {
 
+    private final com.kant.cardhub.offer.application.OfferService offers;
+
+    private final java.time.Clock clock;
+
+    public JpaListingReservationAdapter(com.kant.cardhub.offer.application.OfferService offers, java.time.Clock clock) {
+        this.clock = clock;
+        this.offers = offers;
+    }
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -159,6 +168,16 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
         if (updated != listingIds.size()) {
             throw new IllegalStateException("Listing reservation ownership changed before payment finalization");
         }
+        var order = entityManager.find(com.kant.cardhub.order.domain.Order.class, orderId);
+        order.getItems().forEach(item -> offers.closeSold(item.getListingId(), item.getSourceOfferId(), clock.instant()));
+    }
+
+    @Override
+    public void hideSold(List<UUID> listingIds) {
+        entityManager.createNativeQuery("""
+                update listings set status='HIDDEN', version=version+1, updated_at=current_timestamp
+                where id in (:listingIds) and status='SOLD'
+                """).setParameter("listingIds", listingIds).executeUpdate();
     }
 
     @Override

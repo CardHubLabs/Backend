@@ -139,7 +139,7 @@ public class ListingController {
             @Valid @RequestBody UpdateListingRequest request
     ) {
         return ApiResponse.success(listingService.update(
-                userId, listingId, request.cardCondition(), request.grading(), request.description(), request.price(), request.shippingFee()
+                userId, listingId, request.cardCondition(), request.grading(), request.description(), request.price(), request.shippingFee(), request.version()
         ));
     }
 
@@ -215,6 +215,7 @@ public class ListingController {
     ) {}
 
     public record UpdateListingRequest(
+            @jakarta.validation.constraints.NotNull @Min(0) Long version,
             CardCondition cardCondition,
             com.kant.cardhub.listing.domain.Grading grading,
             @Size(max = 2_000) String description,

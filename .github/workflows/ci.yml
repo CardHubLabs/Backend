@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
 
 permissions:
   contents: read
@@ -41,6 +41,21 @@ jobs:
           TEST_DB_URL: jdbc:postgresql://localhost:5432/cardhub_test
           TEST_DB_USERNAME: cardhub
           TEST_DB_PASSWORD: cardhub
+      - name: Verify repeatable migration and release checks
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/cardhub_test
+          DB_USERNAME: cardhub
+          DB_PASSWORD: cardhub
+          PGPASSWORD: cardhub
+          CARDHUB_MIGRATE_ONLY: "true"
+        run: |
+          bash -n ops/check-release.sh
+          java -jar build/libs/*.jar
+          psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -U cardhub -d cardhub_test -f ops/reconcile.sql > build/reconciliation.txt
+          if [ -s build/reconciliation.txt ]; then
+            cut -d '|' -f 1 build/reconciliation.txt | sort | uniq -c
+            exit 1
+          fi
       - name: Build immutable container
         run: docker build --tag cardhub:${{ github.sha }} .
       - name: Upload test reports

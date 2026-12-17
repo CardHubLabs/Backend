@@ -31,6 +31,15 @@ public class JpaMarketplaceAccountLifecycleAdapter implements MarketplaceAccount
                 .setParameter("now", now)
                 .executeUpdate();
         expireOpenOffers(userId, now);
+        // Keep the foreign keys for completed settlements, remove contact and bank details.
+        entityManager.createNativeQuery("""
+                        update payout_accounts set retired_at=coalesce(retired_at,:now), account_ciphertext='',
+                             holder_ciphertext='', bank='-', last_four='----' where seller_id=:userId
+                        """).setParameter("now", now).setParameter("userId", userId).executeUpdate();
+        entityManager.createNativeQuery("""
+                        update seller_profiles set phone_ciphertext='', email_ciphertext='', verified_at=null,
+                             evidence_ref=null where user_id=:userId
+                        """).setParameter("userId", userId).executeUpdate();
         entityManager.createNativeQuery("delete from cart_items where user_id = :userId")
                 .setParameter("userId", userId)
                 .executeUpdate();

@@ -8,6 +8,11 @@ spring:
     hibernate:
       ddl-auto: validate
 cardhub:
+  release:
+    checkout: "${CARDHUB_CHECKOUT_ENABLED:false}"
+    pg-approved: "${CARDHUB_PG_APPROVED:false}"
+    manual-settlement-approved: "${CARDHUB_MANUAL_SETTLEMENT_APPROVED:false}"
+    offers-verified: "${CARDHUB_OFFERS_VERIFIED:false}"
   auth:
     jwt-secret: "${JWT_SECRET}"
     refresh-cookie-secure: true

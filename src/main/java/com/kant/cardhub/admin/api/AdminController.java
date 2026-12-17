@@ -325,12 +325,14 @@ public class AdminController {
             UUID sellerId,
             long totalAmount,
             OrderStatus status,
+            String orderNo, boolean disputeOpen, Instant shipBy, int feeBps,
             Instant createdAt
     ) {
         static OrderResponse from(Order order) {
             return new OrderResponse(
                     order.getId(), order.getBuyerId(), order.getSellerId(),
-                    order.getTotalAmount(), order.getStatus(), order.getCreatedAt()
+                    order.getTotalAmount(), order.getStatus(), order.getOrderNo(), order.isDisputeOpen(),
+                    order.getShipBy(), order.getFeeBps(), order.getCreatedAt()
             );
         }
     }
@@ -372,12 +374,13 @@ public class AdminController {
             UUID buyerId,
             long amount,
             RefundStatus status,
+            String decisionReason, int attempt,
             String reason
     ) {
         static RefundResponse from(Refund refund) {
             return new RefundResponse(
                     refund.getId(), refund.getOrderId(), refund.getBuyerId(), refund.getAmount(),
-                    refund.getStatus(), refund.getReason()
+                    refund.getStatus(), refund.getDecisionReason(), refund.getAttempt(), refund.getReason()
             );
         }
     }

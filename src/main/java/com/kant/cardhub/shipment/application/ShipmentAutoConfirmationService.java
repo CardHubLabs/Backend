@@ -70,7 +70,7 @@ public class ShipmentAutoConfirmationService {
         Order order = orderRepository.findByIdForUpdate(snapshot.getOrderId()).orElse(null);
         Shipment shipment = shipmentRepository.findByIdForUpdate(shipmentId).orElse(null);
         Instant now = clock.instant();
-        if (order == null || order.getStatus() != OrderStatus.DELIVERED
+        if (order == null || order.isDisputeOpen() || order.getStatus() != OrderStatus.DELIVERED
                 || shipment == null || !shipment.noticeDue(now)) {
             return false;
         }
@@ -86,7 +86,7 @@ public class ShipmentAutoConfirmationService {
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found: " + shipmentId));
         Order order = orderRepository.findByIdForUpdate(snapshot.getOrderId()).orElseThrow();
         Shipment shipment = shipmentRepository.findByIdForUpdate(shipmentId).orElseThrow();
-        if (order.getStatus() != OrderStatus.DELIVERED || !shipment.autoConfirmDue(clock.instant())) {
+        if (order.isDisputeOpen() || order.getStatus() != OrderStatus.DELIVERED || !shipment.autoConfirmDue(clock.instant())) {
             return List.of();
         }
         return confirmationService.autoConfirm(shipment.getOrderId());

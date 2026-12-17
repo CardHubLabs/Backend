@@ -34,6 +34,12 @@ public class OrderItem {
     @Column(name = "unit_price", nullable = false)
     private long unitPrice;
 
+    @Column(name = "reserved_offer_id")
+    private UUID reservedOfferId;
+
+    @Column(name = "list_price")
+    private Long listPrice;
+
     @Column(name = "source_offer_id")
     private UUID sourceOfferId;
 
@@ -62,7 +68,7 @@ public class OrderItem {
         this.cardVariantId = draft.cardVariantId();
         this.listingTitle = draft.listingTitle();
         this.unitPrice = draft.price();
-        this.sourceOfferId = draft.sourceOfferId();
+        this.reservedOfferId = draft.sourceOfferId();
         this.cardConditionSnapshot = draft.cardConditionSnapshot();
         this.grading = draft.grading();
         this.shippingFeeSnapshot = draft.shippingFee();
@@ -90,7 +96,14 @@ public class OrderItem {
         return unitPrice;
     }
 
-    public UUID getSourceOfferId() { return sourceOfferId; }
+    public UUID getSourceOfferId() { return sourceOfferId == null ? reservedOfferId : sourceOfferId; }
+    public void settleOffer() {
+        if (reservedOfferId != null) sourceOfferId = reservedOfferId;
+    }
+    public void snapshotListPrice(long price) {
+        if (price > unitPrice) listPrice = price;
+    }
+    public Long getListPrice() { return listPrice; }
     public com.kant.cardhub.listing.domain.Grading getGrading() { return grading; }
     public String getCardConditionSnapshot() { return cardConditionSnapshot; }
     public long getShippingFeeSnapshot() { return shippingFeeSnapshot; }

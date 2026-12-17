@@ -70,6 +70,7 @@ public class OfferService {
         if (offeredPrice < Offer.MIN_PRICE || offeredPrice > listing.getPrice()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "제안 가격은 500원 이상, 매물 가격 이하여야 합니다.");
         }
+        expireForListing(listingId, clock.instant());
         if (offerRepository.existsByListingIdAndBuyerIdAndStatusIn(listingId, buyerId, ACTIVE_FOR_BUYER)) {
             throw new BusinessException(ErrorCode.CONFLICT, "이 매물에 진행 중인 제안이 있습니다.");
         }
@@ -81,6 +82,8 @@ public class OfferService {
             actionRepository.save(OfferAction.create(
                     offer.getId(), buyerId, OfferActionType.CREATED, offeredPrice, now
             ));
+            eventPorts.forEach(port -> port.onReply(listing.getSellerId(), offer.getId(),
+                    OfferStatus.PENDING, "offer-created:" + offer.getId()));
             return toDetail(offer);
         } catch (DataIntegrityViolationException exception) {
             throw new BusinessException(ErrorCode.CONFLICT, "이 매물에 진행 중인 제안이 있습니다.");
@@ -98,9 +101,10 @@ public class OfferService {
         Listing lockedListing = null;
         Offer offer;
         if (decision == OfferDecision.ACCEPT || decision == OfferDecision.COUNTER) {
-            Offer preview = offerRepository.findById(offerId)
+            UUID listingId = offerRepository.listingIdFor(offerId)
                     .orElseThrow(() -> new BusinessException(ErrorCode.OFFER_NOT_FOUND));
-            lockedListing = lockActiveListing(preview.getListingId());
+            lockedListing = lockActiveListing(listingId);
+            expireForListing(listingId, clock.instant());
             offer = locked(offerId);
         } else {
             offer = locked(offerId);
@@ -173,13 +177,38 @@ public class OfferService {
     }
 
     @Transactional
-    public long consumeAcceptedOffer(UUID offerId, UUID buyerId, UUID listingId) {
-        Offer offer = locked(offerId);
-        long price = offer.consume(buyerId, listingId, clock.instant());
-        actionRepository.save(OfferAction.create(
-                offer.getId(), buyerId, OfferActionType.CONSUMED, price, clock.instant()
-        ));
-        return price;
+    public long quote(UUID offerId, UUID buyerId, UUID listingId) {
+        return locked(offerId).quote(buyerId, listingId, clock.instant());
+    }
+
+    // Called under the same listing lock as the payment transition.
+    @Transactional
+    public void closeSold(UUID listingId, UUID selected, Instant now) {
+        if (selected != null) {
+            Offer winner = locked(selected);
+            if (!winner.getListingId().equals(listingId)) throw new BusinessException(ErrorCode.OFFER_INVALID_STATE);
+            if (winner.getStatus() != OfferStatus.CONSUMED) {
+                winner.settleReservation(now);
+                actionRepository.save(OfferAction.create(selected, winner.getBuyerId(),
+                        OfferActionType.CONSUMED, winner.acceptedPrice(), now));
+                offerRepository.flush();
+            }
+        }
+        for (Offer other : offerRepository.findAllByListingIdAndStatusInForUpdate(listingId, EXPIRABLE)) {
+            if (other.expireForListingBlock(now)) recordExpiry(other, now);
+        }
+    }
+
+    private void expireForListing(UUID listingId, Instant now) {
+        for (Offer offer : offerRepository.findAllByListingIdAndStatusInForUpdate(listingId, EXPIRABLE)) {
+            if (offer.expire(now)) recordExpiry(offer, now);
+        }
+        offerRepository.flush();
+    }
+
+    private void recordExpiry(Offer offer, Instant now) {
+        actionRepository.save(OfferAction.create(offer.getId(), null, OfferActionType.EXPIRED, null, now));
+        eventPorts.forEach(port -> port.onExpired(offer.getBuyerId(), offer.getId(), "offer-expired:" + offer.getId()));
     }
 
     @Transactional
@@ -221,6 +250,11 @@ public class OfferService {
             }
         }
         return expired;
+    }
+
+    public boolean hasCommitment(UUID listingId) {
+        return offerRepository.existsByListingIdAndStatusInAndExpiresAtAfter(
+                listingId, List.of(OfferStatus.COUNTERED, OfferStatus.ACCEPTED), clock.instant());
     }
 
     private Offer locked(UUID offerId) {

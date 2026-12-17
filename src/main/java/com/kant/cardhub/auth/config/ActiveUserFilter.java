@@ -68,7 +68,7 @@ public class ActiveUserFilter extends OncePerRequestFilter {
             return false;
         }
         String path = request.getRequestURI();
-        return !path.startsWith("/api/v1/users/me") && !path.startsWith("/api/v1/auth");
+        return !path.equals("/api/v1/users/me") && !path.startsWith("/api/v1/auth/");
     }
 
     private void writeError(

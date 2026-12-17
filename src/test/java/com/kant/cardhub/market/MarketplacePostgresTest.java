@@ -113,6 +113,7 @@ class MarketplacePostgresTest {
         blocked.block(seller, "Test fixture", now);
         var reserved = listings.saveAndFlush(Listing.create(seller, japanese.id(), CardCondition.NEAR_MINT,
                 null, null, 1000, 0, now));
+        com.kant.cardhub.SellerFixture.verified(jdbc, seller);
         orderService.createSingle(buyer, reserved.getId(), null, "Seoul test shipping address");
         listings.saveAllAndFlush(List.of(hidden, blocked,
                 Listing.create(seller, japanese.id(), CardCondition.NEAR_MINT, null, null, 2500, 0, now),
@@ -339,6 +340,7 @@ class MarketplacePostgresTest {
         assertThat(market.market(VARIANT,null,null,null,null).data().recentPrice()).isNull();
         assertThat(market.market(VARIANT,null,"BGS","9.5",null).data().median30d()).isEqualTo(20000);
         var listing=listings.saveAndFlush(Listing.create(seller,VARIANT,null,psa10,"Graded",35000,3000,Instant.now()));
+        com.kant.cardhub.SellerFixture.verified(jdbc, seller);
         Order order=orderService.createSingle(buyer,listing.getId(),null,"Seoul test shipping address");
         var snapshot=order.getItems().getFirst();
         assertThat(snapshot.getGrading().getGrade()).isEqualTo("10");

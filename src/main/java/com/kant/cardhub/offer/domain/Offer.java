@@ -178,6 +178,20 @@ public class Offer {
         return counterPrice == null ? offeredPrice : counterPrice;
     }
 
+    public long quote(UUID actorBuyerId, UUID expectedListingId, Instant now) {
+        if (status != OfferStatus.ACCEPTED || !now.isBefore(expiresAt)) throw invalidState();
+        requireActor(buyerId, actorBuyerId);
+        if (!listingId.equals(expectedListingId)) throw new BusinessException(ErrorCode.OFFER_FORBIDDEN);
+        return acceptedPrice();
+    }
+
+    // A valid reservation fixes the price even when the provider responds after the quote expires.
+    public void settleReservation(Instant now) {
+        if (status != OfferStatus.ACCEPTED && status != OfferStatus.EXPIRED) throw invalidState();
+        status = OfferStatus.CONSUMED;
+        consumedAt = updatedAt = now;
+    }
+
     public long consume(UUID actorBuyerId, UUID expectedListingId, Instant now) {
         if (status != OfferStatus.ACCEPTED) throw invalidState();
         requireActor(buyerId, actorBuyerId);

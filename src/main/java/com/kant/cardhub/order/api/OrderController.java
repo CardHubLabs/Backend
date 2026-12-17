@@ -257,6 +257,7 @@ public class OrderController {
             String listingTitle,
             long price,
             UUID sourceOfferId,
+            Long listPrice,
             String cardCondition,
             long shippingFee,
             String primaryImageStorageKey
@@ -264,7 +265,7 @@ public class OrderController {
         static OrderItemResponse from(OrderItem item) {
             return new OrderItemResponse(
                     item.getId(), item.getListingId(), item.getCardVariantId(),
-                    item.getListingTitle(), item.getUnitPrice(), item.getSourceOfferId(),
+                    item.getListingTitle(), item.getUnitPrice(), item.getSourceOfferId(), item.getListPrice(),
                     item.getCardConditionSnapshot(), item.getShippingFeeSnapshot(),
                     item.getPrimaryImageStorageKey());
         }
@@ -297,6 +298,7 @@ public class OrderController {
             Instant autoConfirmAt,
             @Schema(description = "자동 구매확정 사전 알림 예정 시각(UTC)", nullable = true, example = "2026-09-08T03:15:00Z")
             Instant autoConfirmNoticeAt,
+            boolean paymentInFlight, Instant shipBy, int feeBps, boolean disputeOpen,
             List<OrderItemResponse> items
     ) {
         static OrderResponse from(Order order) {
@@ -310,8 +312,8 @@ public class OrderController {
                 OrderDeliveryProjectionPort.DeliveryProjection deliveryProjection
         ) {
             FulfillmentStatus fulfillmentStatus = FulfillmentStatus.from(order.getStatus(), deliveryProjection);
-            AutoConfirmationStatus autoStatus = AutoConfirmationStatus.from(order.getStatus(), deliveryProjection);
-            Instant deliveredAt = deliveryProjection == null ? null : deliveryProjection.deliveredAt();
+            AutoConfirmationStatus autoStatus = order.isDisputeOpen() ? AutoConfirmationStatus.HOLD : AutoConfirmationStatus.from(order.getStatus(), deliveryProjection);
+            Instant deliveredAt = order.isDisputeOpen() || deliveryProjection == null ? null : deliveryProjection.deliveredAt();
             return new OrderResponse(
                     order.getId(), order.getOrderNo(), order.getBuyerId(), order.getSellerId(), order.getItemSubtotal(),
                     order.getShippingFee(), order.getTotalAmount(), order.getStatus(),
@@ -320,6 +322,7 @@ public class OrderController {
                     fulfillmentStatus, autoStatus,
                     deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_DELAY),
                     deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY),
+                    order.isPaymentInFlight(), order.getShipBy(), order.getFeeBps(), order.isDisputeOpen(),
                     order.getItems().stream().map(OrderItemResponse::from).toList());
         }
     }

@@ -100,9 +100,18 @@ public class TossPaymentGateway implements PaymentGateway {
                     .body(new CancelBody(request.reason(), request.amount()))
                     .retrieve()
                     .body(TossPaymentResponse.class);
-            return classifyCancelResponse(response);
+            return classifyCancelResponse(request, response);
         } catch (RestClientResponseException exception) {
-            return mapCancelFailure(exception);
+            String code = providerCode(exception.getResponseBodyAsString());
+            if (!"ALREADY_CANCELED_PAYMENT".equals(code)) return PaymentGatewayResult.unknown(code);
+            // This can be a replay after a lost response. Verify the original payment with the provider.
+            try {
+                var snapshot = restClient.get().uri("/v1/payments/{paymentKey}", request.paymentKey())
+                        .retrieve().body(TossPaymentResponse.class);
+                return classifyCancelResponse(request, snapshot);
+            } catch (org.springframework.web.client.RestClientException unavailable) {
+                return PaymentGatewayResult.unknown("TOSS_REFUND_LOOKUP_FAILED");
+            }
         } catch (ResourceAccessException exception) {
             return PaymentGatewayResult.unknown("TOSS_NETWORK_ERROR");
         }
@@ -171,24 +180,16 @@ public class TossPaymentGateway implements PaymentGateway {
         return PaymentGatewayResult.unknown(code);
     }
 
-    private PaymentGatewayResult mapCancelFailure(RestClientResponseException exception) {
-        String code = providerCode(exception.getResponseBodyAsString());
-        if ("ALREADY_CANCELED_PAYMENT".equals(code)) {
-            return PaymentGatewayResult.approved(code, clock.instant());
+    PaymentGatewayResult classifyCancelResponse(CancelRequest request, TossPaymentResponse response) {
+        if (response == null || !request.paymentKey().equals(response.paymentKey())
+                || !request.orderId().equals(response.orderId()) || response.totalAmount() == null
+                || request.amount() != response.totalAmount()) {
+            return PaymentGatewayResult.unknown("TOSS_REFUND_IDENTITY_UNVERIFIED");
         }
-        return PaymentGatewayResult.unknown(code);
-    }
-
-    PaymentGatewayResult classifyCancelResponse(TossPaymentResponse response) {
-        if (response != null && "CANCELED".equals(response.status())
-                && response.balanceAmount() != null && response.balanceAmount() == 0L) {
+        if ("CANCELED".equals(response.status()) && Long.valueOf(0).equals(response.balanceAmount())) {
             return PaymentGatewayResult.approved(response.status(), clock.instant());
         }
-        if (response != null && ("CANCELED".equals(response.status())
-                || "PARTIAL_CANCELED".equals(response.status()))) {
-            return PaymentGatewayResult.unknown("TOSS_REFUND_AMOUNT_UNVERIFIED");
-        }
-        return map(response);
+        return PaymentGatewayResult.unknown("TOSS_REFUND_AMOUNT_UNVERIFIED");
     }
 
     private String providerCode(String body) {

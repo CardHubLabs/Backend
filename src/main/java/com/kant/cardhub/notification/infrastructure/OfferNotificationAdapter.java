@@ -22,7 +22,7 @@ public class OfferNotificationAdapter implements OfferEventPort {
     public void onReply(UUID recipientId, UUID offerId, OfferStatus status, String dedupeKey) {
         notificationService.send(new NotificationCommand(
                 recipientId,
-                NotificationType.OFFER_REPLY,
+                status == OfferStatus.PENDING ? NotificationType.OFFER_RECEIVED : NotificationType.OFFER_REPLY,
                 title(status),
                 message(status),
                 "OFFER",
@@ -51,7 +51,7 @@ public class OfferNotificationAdapter implements OfferEventPort {
             case COUNTERED -> "새로운 역제안이 도착했어요";
             case EXPIRED -> "가격 제안이 만료됐어요";
             case CONSUMED -> "가격 제안으로 주문이 생성됐어요";
-            case PENDING -> "가격 제안에 답변이 도착했어요";
+            case PENDING -> "새 가격 제안이 도착했어요";
         };
     }
 
@@ -62,7 +62,7 @@ public class OfferNotificationAdapter implements OfferEventPort {
             case COUNTERED -> "상대방이 새로운 가격을 제안했습니다.";
             case EXPIRED -> "응답 기한이 지나 가격 제안이 종료되었습니다.";
             case CONSUMED -> "수락된 가격 제안이 주문에 사용되었습니다.";
-            case PENDING -> "가격 제안의 상태를 확인해 주세요.";
+            case PENDING -> "판매 내역에서 제안을 확인하고 답변해 주세요.";
         };
     }
 }

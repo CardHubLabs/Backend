@@ -16,7 +16,7 @@ public class AcceptedOfferAdapter implements AcceptedOfferPort {
     }
 
     @Override
-    public long consume(UUID offerId, UUID buyerId, UUID listingId) {
-        return offerService.consumeAcceptedOffer(offerId, buyerId, listingId);
+    public long quote(UUID offerId, UUID buyerId, UUID listingId) {
+        return offerService.quote(offerId, buyerId, listingId);
     }
 }

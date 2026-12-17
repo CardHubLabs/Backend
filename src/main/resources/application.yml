@@ -79,6 +79,8 @@ cardhub:
     api-key: "${SWEETTRACKER_API_KEY:}"
     connect-timeout: "${SWEETTRACKER_CONNECT_TIMEOUT:3s}"
     read-timeout: "${SWEETTRACKER_READ_TIMEOUT:7s}"
+  fee-waived: "${CARDHUB_FEE_WAIVED:true}"
+  unfinished-signup-cleanup: "${CARDHUB_UNFINISHED_SIGNUP_CLEANUP:false}"
   worker:
     enabled: "${CARDHUB_WORKER_ENABLED:false}"
     batch-size: "${CARDHUB_WORKER_BATCH_SIZE:20}"

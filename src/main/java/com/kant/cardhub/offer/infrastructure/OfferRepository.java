@@ -17,6 +17,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface OfferRepository extends JpaRepository<Offer, UUID> {
+    @Query("select o.listingId from Offer o where o.id=:id")
+    Optional<UUID> listingIdFor(@Param("id") UUID id);
+    boolean existsByListingIdAndStatusInAndExpiresAtAfter(UUID listingId, Collection<OfferStatus> statuses, Instant now);
     boolean existsByListingIdAndBuyerIdAndStatusIn(UUID listingId, UUID buyerId, Collection<OfferStatus> statuses);
     Page<Offer> findAllByBuyerId(UUID buyerId, Pageable pageable);
     Page<Offer> findAllBySellerId(UUID sellerId, Pageable pageable);
@@ -41,6 +44,8 @@ public interface OfferRepository extends JpaRepository<Offer, UUID> {
     @Query("""
             select o from Offer o
              where o.status in :statuses and o.expiresAt <= :now
+               and not exists (select 1 from OrderItem i where i.reservedOfferId=o.id
+                   and i.order.status=com.kant.cardhub.order.domain.OrderStatus.PAYMENT_PENDING)
              order by o.expiresAt asc, o.id asc
             """)
     List<Offer> findExpiredForUpdate(

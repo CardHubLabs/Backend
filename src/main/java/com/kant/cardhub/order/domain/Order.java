@@ -46,6 +46,41 @@ public class Order {
     @Column(name = "total_amount", nullable = false)
     private long totalAmount;
 
+    @Column(name = "fee_bps", nullable = false)
+    private int feeBps;
+    private Instant shipBy;
+    @Enumerated(EnumType.STRING)
+    private OrderStatus refundOrigin;
+    private String refundActor;
+
+    public void snapshotFee(int bps) {
+        requireStatus(OrderStatus.PAYMENT_PENDING);
+        if (bps < 0 || bps > 10000) throw new IllegalArgumentException("Invalid fee");
+        feeBps = bps;
+    }
+    public int getFeeBps() { return feeBps; }
+    public Instant getShipBy() { return shipBy; }
+    private boolean disputeOpen;
+
+    public boolean isDisputeOpen() { return disputeOpen; }
+
+    public void openDispute(UUID buyer) {
+        requireBuyer(buyer);
+        if (disputeOpen || (status != OrderStatus.PAID && status != OrderStatus.SHIPPED
+                && status != OrderStatus.DELIVERED && status != OrderStatus.CONFIRMED))
+            throw new IllegalStateException("현재 분쟁을 접수할 수 없는 주문입니다.");
+        disputeOpen = true;
+    }
+
+    public void closeDispute() {
+        if (!disputeOpen || status == OrderStatus.REFUND_REQUESTED)
+            throw new IllegalStateException("환불 결과 또는 분쟁 상태를 확인해 주세요.");
+        disputeOpen = false;
+    }
+
+    public String getRefundActor() { return refundActor; }
+    public OrderStatus getRefundOrigin() { return refundOrigin; }
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private OrderStatus status;
@@ -164,6 +199,8 @@ public class Order {
         if (!paymentInFlight) {
             throw new IllegalStateException("Payment was not prepared");
         }
+        shipBy = now.plus(Duration.ofDays(3));
+        items.forEach(OrderItem::settleOffer);
         status = OrderStatus.PAID;
         paymentInFlight = false;
         touch(now);
@@ -202,6 +239,7 @@ public class Order {
     public void markShipped(UUID actorId, Instant now) {
         requireSeller(actorId);
         requireStatus(OrderStatus.PAID);
+        if (disputeOpen) throw new IllegalStateException("진행 중인 분쟁이 있습니다.");
         status = OrderStatus.SHIPPED;
         touch(now);
     }
@@ -223,6 +261,7 @@ public class Order {
 
     private void confirmSystem(Instant now) {
         requireStatus(OrderStatus.DELIVERED);
+        if (disputeOpen) throw new IllegalStateException("진행 중인 분쟁이 있습니다.");
         status = OrderStatus.CONFIRMED;
         confirmedAt = now;
         touch(now);
@@ -231,6 +270,25 @@ public class Order {
     public void requestRefund(UUID actorId, Instant now) {
         requireBuyer(actorId);
         requireStatus(OrderStatus.PAID);
+        beginRefund("BUYER", now);
+    }
+
+    public void cancelSale(UUID sellerId, Instant now) {
+        requireSeller(sellerId);
+        requireStatus(OrderStatus.PAID);
+        beginRefund("SELLER", now);
+    }
+
+    public void requestAdminRefund(Instant now) {
+        if (status != OrderStatus.PAID && status != OrderStatus.SHIPPED &&
+                status != OrderStatus.DELIVERED && status != OrderStatus.CONFIRMED)
+            throw new IllegalStateException("환불할 수 없는 주문입니다.");
+        beginRefund("ADMIN", now);
+    }
+
+    private void beginRefund(String actor, Instant now) {
+        refundOrigin = status;
+        refundActor = actor;
         status = OrderStatus.REFUND_REQUESTED;
         touch(now);
     }
@@ -243,7 +301,8 @@ public class Order {
 
     public void rejectRefund(Instant now) {
         requireStatus(OrderStatus.REFUND_REQUESTED);
-        status = OrderStatus.PAID;
+        status = refundOrigin == null ? OrderStatus.PAID : refundOrigin;
+        if (status == OrderStatus.PAID) shipBy = now.plus(Duration.ofDays(3));
         touch(now);
     }
 

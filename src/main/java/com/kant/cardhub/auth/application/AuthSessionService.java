@@ -52,6 +52,9 @@ public class AuthSessionService {
         AuthSession current = sessionRepository.findByRefreshTokenHashForUpdate(TokenHash.sha256(rawRefreshToken))
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
         if (current.revoked()) {
+            if (current.concurrentRotation(now, userAgent, remoteAddress == null ? null : TokenHash.sha256(remoteAddress))) {
+                throw new BusinessException(ErrorCode.CONFLICT, "다른 창에서 로그인 정보를 갱신 중입니다.");
+            }
             sessionRepository.revokeAllActiveByUserId(current.getUser().getId(), now);
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_REUSED);
         }
@@ -80,6 +83,7 @@ public class AuthSessionService {
     @Transactional
     public void revokeAll(UUID userId) {
         sessionRepository.revokeAllActiveByUserId(userId, clock.instant());
+        sessionRepository.clearMetadata(userId);
     }
 
     private AuthTokens createSession(User user, String userAgent, String remoteAddress) {

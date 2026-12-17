@@ -115,7 +115,8 @@ class PaymentPreparationServiceTest {
             OrderRepository orderRepository
     ) {
         return new PaymentPreparationService(
-                paymentRepository, orderRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+                paymentRepository, orderRepository, Clock.fixed(NOW, ZoneOffset.UTC),
+                new com.kant.cardhub.operations.CheckoutPolicy(true,true,true,true));
     }
 
     private PaymentCommand command(Order order, String idempotencyKey, long amount) {

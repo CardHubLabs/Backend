@@ -17,7 +17,11 @@ public class TradeApplicationService implements TradeCreationPort, RefundTradePo
 
     private final TradeRepository tradeRepository;
 
-    public TradeApplicationService(TradeRepository tradeRepository) {
+    private final com.kant.cardhub.market.application.MarketApplicationService market;
+
+    public TradeApplicationService(TradeRepository tradeRepository,
+            com.kant.cardhub.market.application.MarketApplicationService market) {
+        this.market = market;
         this.tradeRepository = tradeRepository;
     }
 
@@ -38,8 +42,10 @@ public class TradeApplicationService implements TradeCreationPort, RefundTradePo
     @Override
     @Transactional
     public void excludeOrder(UUID orderId, String reason, Instant excludedAt) {
-        tradeRepository.findByOrderId(orderId)
-                .forEach(trade -> trade.exclude(reason, excludedAt));
+        var trades = tradeRepository.findByOrderId(orderId);
+        trades.forEach(trade -> trade.exclude(reason, excludedAt));
+        tradeRepository.flush();
+        trades.stream().map(Trade::getCardVariantId).distinct().sorted().forEach(market::refresh);
     }
 
     @Transactional

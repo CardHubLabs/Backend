@@ -9,6 +9,7 @@ import java.util.Set;
 
 /** Seller-supplied grading information; this is not an authentication result. */
 @Embeddable
+@lombok.EqualsAndHashCode
 public class Grading {
     private static final Map<String, Set<String>> SCALES = Map.of(
         "PSA", Set.of("10","9","8","7","6","5","4","3","2","1","AUTH"),

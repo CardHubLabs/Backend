@@ -1,5 +1,8 @@
 # CardHub 운영 Runbook
 
+[2027년 2월 출시 준비 절차](release-2027-02.md)를 먼저 확인한다. V028 적용 후에는 기존 매물과 정산 이관을 점검하고, 새 주문을 차단한 상태에서 PG 계약과 가격 제안 검증을 마친다.
+
+
 ## 배포 전 확인
 
 1. 대상 이미지 SHA가 staging에서 `check`, OAuth 왕복, S3 업로드, Toss sandbox,

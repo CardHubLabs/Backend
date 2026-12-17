@@ -19,8 +19,11 @@ public class PaymentPreparationService {
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
     private final Clock clock;
+    private final com.kant.cardhub.operations.CheckoutPolicy checkout;
 
-    public PaymentPreparationService(PaymentRepository paymentRepository, OrderRepository orderRepository, Clock clock) {
+    public PaymentPreparationService(PaymentRepository paymentRepository, OrderRepository orderRepository, Clock clock,
+                                     com.kant.cardhub.operations.CheckoutPolicy checkout) {
+        this.checkout = checkout;
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
         this.clock = clock;
@@ -45,6 +48,7 @@ public class PaymentPreparationService {
             }
             return new Preparation(sameRequest.getId(), sameRequest.getStatus(), false);
         }
+        checkout.requireOpen();
         if (paymentRepository.findByOrderId(command.orderId()).isPresent()) {
             throw new BusinessException(ErrorCode.PAYMENT_ALREADY_PROCESSED);
         }

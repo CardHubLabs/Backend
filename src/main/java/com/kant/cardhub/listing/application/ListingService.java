@@ -1,5 +1,8 @@
 package com.kant.cardhub.listing.application;
 
+import com.kant.cardhub.operations.SellerService;
+import com.kant.cardhub.offer.application.OfferService;
+import java.util.Objects;
 import com.kant.cardhub.catalog.application.CatalogService;
 import com.kant.cardhub.catalog.application.CatalogView;
 import com.kant.cardhub.common.error.BusinessException;
@@ -41,6 +44,8 @@ public class ListingService {
     private final Clock clock;
     private final List<ListingEventPort> eventPorts;
     private final ActiveUserLock activeUserLock;
+    private final SellerService sellers;
+    private final OfferService offers;
     @Value("${CARDHUB_LISTING_PUBLICATION_ENABLED:true}")
     private boolean publicationEnabled = true;
 
@@ -52,7 +57,9 @@ public class ListingService {
             ObjectStoragePort objectStorage,
             Clock clock,
             List<ListingEventPort> eventPorts,
-            ActiveUserLock activeUserLock
+            ActiveUserLock activeUserLock,
+            SellerService sellers,
+            OfferService offers
     ) {
         this.listingRepository = listingRepository;
         this.imageRepository = imageRepository;
@@ -62,6 +69,8 @@ public class ListingService {
         this.clock = clock;
         this.eventPorts = List.copyOf(eventPorts);
         this.activeUserLock = activeUserLock;
+        this.sellers = sellers;
+        this.offers = offers;
     }
 
     public ListingView.Page<ListingView.Summary> search(
@@ -145,6 +154,7 @@ public class ListingService {
     ) {
         requirePublication();
         activeUserLock.requireActive(sellerId);
+        sellers.requireReady(sellerId);
         catalogService.requireListable(cardVariantId);
         List<UploadView.Attachment> attachments = uploadService.attachUploads(sellerId, uploadSessionIds);
         Instant now = clock.instant();
@@ -167,7 +177,7 @@ public class ListingService {
 
     @Transactional
     public ListingView.Detail update(UUID sellerId, UUID listingId, CardCondition condition, String description, long price, long shippingFee) {
-        return update(sellerId, listingId, condition, null, description, price, shippingFee);
+        return update(sellerId, listingId, condition, null, description, price, shippingFee, null);
     }
 
     @Transactional
@@ -178,12 +188,24 @@ public class ListingService {
             com.kant.cardhub.listing.domain.Grading grading,
             String description,
             long price,
-            long shippingFee
+            long shippingFee,
+            Long expectedVersion
     ) {
         activeUserLock.requireActive(sellerId);
-        Listing listing = find(listingId);
+        Listing listing = lockOwned(sellerId, listingId);
+        if (expectedVersion != null && expectedVersion != listing.getVersion()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "매물이 변경되었습니다. 새로고침 후 다시 시도해 주세요.");
+        }
+        String normalized = description == null || description.isBlank() ? null : description.trim();
+        if (offers.hasCommitment(listingId) && (price > listing.getPrice()
+                || listing.getShippingFee() != shippingFee || listing.getCardCondition() != condition
+                || !Objects.equals(listing.getGrading(), grading)
+                || !Objects.equals(listing.getDescription(), normalized))) {
+            throw new BusinessException(ErrorCode.CONFLICT, "역제안 또는 합의가 유효한 동안에는 가격만 내릴 수 있습니다.");
+        }
         long previousPrice = listing.getPrice();
         listing.update(sellerId, condition, grading, description, price, shippingFee, clock.instant());
+        listingRepository.flush();
         if (previousPrice != price) {
             eventPorts.forEach(port -> port.onPriceChanged(
                     listing.getId(), listing.getCardVariantId(), listing.getSellerId(), previousPrice, price
@@ -195,8 +217,10 @@ public class ListingService {
     @Transactional
     public ListingView.Detail hide(UUID sellerId, UUID listingId) {
         activeUserLock.requireActive(sellerId);
-        Listing listing = find(listingId);
+        Listing listing = lockUncommitted(sellerId, listingId);
         listing.hide(sellerId, clock.instant());
+        offers.expireForBlockedListing(listingId, sellerId);
+        listingRepository.flush();
         return toDetail(listing);
     }
 
@@ -204,8 +228,10 @@ public class ListingService {
     public ListingView.Detail activate(UUID sellerId, UUID listingId) {
         requirePublication();
         activeUserLock.requireActive(sellerId);
-        Listing listing = find(listingId);
+        sellers.requireReady(sellerId);
+        Listing listing = lockOwned(sellerId, listingId);
         listing.activate(sellerId, clock.instant());
+        listingRepository.flush();
         eventPorts.forEach(port -> port.onPublished(
                 listing.getId(), listing.getCardVariantId(), listing.getSellerId(), listing.getPrice()
         ));
@@ -215,7 +241,23 @@ public class ListingService {
     @Transactional
     public void delete(UUID sellerId, UUID listingId) {
         activeUserLock.requireActive(sellerId);
-        find(listingId).delete(sellerId, clock.instant());
+        lockUncommitted(sellerId, listingId).delete(sellerId, clock.instant());
+        offers.expireForBlockedListing(listingId, sellerId);
+    }
+
+    private Listing lockOwned(UUID sellerId, UUID listingId) {
+        Listing listing = listingRepository.findByIdForUpdate(listingId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
+        if (!listing.getSellerId().equals(sellerId)) throw new BusinessException(ErrorCode.FORBIDDEN);
+        return listing;
+    }
+
+    private Listing lockUncommitted(UUID sellerId, UUID listingId) {
+        Listing listing = lockOwned(sellerId, listingId);
+        if (offers.hasCommitment(listingId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "역제안 또는 합의가 유효한 매물입니다.");
+        }
+        return listing;
     }
 
     public Listing requirePurchasable(UUID listingId) {
@@ -248,7 +290,7 @@ public class ListingService {
                 listing.getModerationStatus(), listing.getEffectiveStatus(), listing.getBlockedAt(),
                 listing.getBlockedReason(),
                 images.stream().map(this::toImage).toList(), listing.getCreatedAt(), listing.getUpdatedAt(), listing.getGrading(),
-                catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId())
+                catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId()), listing.getVersion()
         );
     }
 
@@ -271,7 +313,7 @@ public class ListingService {
                 publicListing == null ? null : publicListing.getSellerRating(),
                 publicListing == null ? null : publicListing.getSellerReviewCount(),
                 publicListing == null ? null : publicListing.getPhotoCount(),
-                listing.getDescription()
+                listing.getDescription(), listing.getVersion()
         );
     }
 

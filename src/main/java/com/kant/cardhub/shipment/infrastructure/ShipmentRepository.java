@@ -29,14 +29,14 @@ public interface ShipmentRepository extends JpaRepository<Shipment, UUID> {
     @Query("select s.id from Shipment s where s.status <> :delivered and s.nextCheckAt <= :now order by s.nextCheckAt")
     List<UUID> findTrackingDueIds(@Param("delivered") ShipmentStatus delivered, @Param("now") Instant now, Pageable page);
 
-    @Query("select s.id from Shipment s, CommerceOrder o where o.id = s.orderId and o.status = :orderStatus and s.status = :delivered and s.deliveredAt <= :threshold and s.autoConfirmNoticeSentAt is null order by s.deliveredAt")
+    @Query("select s.id from Shipment s, CommerceOrder o where o.id = s.orderId and o.status = :orderStatus and o.disputeOpen=false and s.status = :delivered and s.deliveredAt <= :threshold and s.autoConfirmNoticeSentAt is null order by s.deliveredAt")
     List<UUID> findNoticeDueIds(
             @Param("delivered") ShipmentStatus delivered,
             @Param("orderStatus") OrderStatus orderStatus,
             @Param("threshold") Instant threshold,
             Pageable page);
 
-    @Query("select s.id from Shipment s, CommerceOrder o where o.id = s.orderId and o.status = :orderStatus and s.status = :delivered and s.autoConfirmHeld = false and s.deliveredAt <= :threshold order by s.deliveredAt")
+    @Query("select s.id from Shipment s, CommerceOrder o where o.id = s.orderId and o.status = :orderStatus and o.disputeOpen=false and s.status = :delivered and s.autoConfirmHeld = false and s.deliveredAt <= :threshold order by s.deliveredAt")
     List<UUID> findAutoConfirmDueIds(
             @Param("delivered") ShipmentStatus delivered,
             @Param("orderStatus") OrderStatus orderStatus,

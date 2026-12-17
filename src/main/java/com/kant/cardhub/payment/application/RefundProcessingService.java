@@ -23,11 +23,11 @@ public class RefundProcessingService {
         PaymentGateway.PaymentGatewayResult result;
         try {
             result = paymentGateway.cancel(new PaymentGateway.CancelRequest(
-                    prepared.paymentKey(), prepared.amount(), prepared.reason(), "refund:" + refundId));
+                    prepared.paymentKey(), prepared.orderId(), prepared.amount(), prepared.reason(), "refund:" + refundId + (prepared.attempt() == 1 ? "" : ":" + prepared.attempt())));
         } catch (RuntimeException exception) {
             result = PaymentGateway.PaymentGatewayResult.unknown("GATEWAY_CANCEL_FAILED");
         }
-        return transactionService.finalizeRefund(refundId, result);
+        return transactionService.finalizeRefund(refundId, prepared.attempt(), result);
     }
 
     @Transactional(readOnly = true)

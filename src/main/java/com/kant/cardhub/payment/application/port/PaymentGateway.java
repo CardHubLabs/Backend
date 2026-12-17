@@ -20,6 +20,7 @@ public interface PaymentGateway {
 
     record CancelRequest(
             String paymentKey,
+            String orderId,
             long amount,
             String reason,
             String idempotencyKey

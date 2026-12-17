@@ -43,7 +43,8 @@ public final class ListingView {
             Double sellerRating,
             Long sellerReviewCount,
             Long photoCount,
-            String description
+            String description,
+            long version
     ) {}
 
     @Schema(name = "ListingDetail", description = "상세용 매물 응답")
@@ -69,7 +70,8 @@ public final class ListingView {
             Instant createdAt,
             Instant updatedAt,
             com.kant.cardhub.listing.domain.Grading grading,
-            CatalogView.VariantCard card
+            CatalogView.VariantCard card,
+            long version
     ) {}
 
     public record Page<T>(List<T> items, int page, int size, long totalElements, int totalPages) {}
