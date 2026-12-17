@@ -15,7 +15,7 @@ public interface TradeRepository extends JpaRepository<Trade, UUID> {
     List<Trade> findByOrderId(UUID orderId);
     Optional<Trade> findByOrderItemId(UUID orderItemId);
 
-    @Query("select t from Trade t where t.cardVariantId = :variantId and t.excluded = false order by t.occurredAt desc")
+    @Query("select t from Trade t where t.cardVariantId = :variantId and t.excluded = false and exists (select l.id from Listing l where l.id=t.listingId and l.moderationStatus=com.kant.cardhub.listing.domain.ListingModerationStatus.CLEAR) order by t.occurredAt desc, t.id desc")
     List<Trade> findRecent(@Param("variantId") UUID variantId, Pageable pageable);
 
     @Query("select avg(t.price) from Trade t where t.cardVariantId = :variantId and t.excluded = false and t.occurredAt >= :since")

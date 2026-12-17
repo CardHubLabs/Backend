@@ -15,7 +15,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +31,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OAuthLoginIntegrationTest {
 
     @Autowired MockMvc mockMvc;
+
+    @Test
+    void reportsTheConfiguredLoginButtons() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/providers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", contains("kakao", "naver", "google")));
+    }
 
     @Test
     void kakaoAuthorizationRequestsOnlyNicknameAndCancellationRedirectsSafely() throws Exception {

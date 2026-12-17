@@ -57,10 +57,16 @@ public class ListingController {
             @RequestParam(required = false) @Min(0) Long minPrice,
             @RequestParam(required = false) @Min(0) Long maxPrice,
             @RequestParam(defaultValue = "latest") String sort,
+            @RequestParam(required = false) @Size(max = 20) String tier,
+            @RequestParam(required = false) @Size(max = 10) String gradingCompany,
+            @RequestParam(required = false) @Size(max = 10) String grade,
+            @RequestParam(defaultValue = "false") boolean freeShipping,
+            @RequestParam(defaultValue = "false") boolean photoOnly,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
-        return ApiResponse.success(listingService.search(cardVariantId, minPrice, maxPrice, sort, page, size));
+        return ApiResponse.success(listingService.search(cardVariantId, minPrice, maxPrice, sort, tier,
+                gradingCompany, grade, freeShipping, photoOnly, page, size));
     }
 
     @GetMapping("/listings/{listingId}")
@@ -111,7 +117,7 @@ public class ListingController {
             @Valid @RequestBody CreateListingRequest request
     ) {
         return ApiResponse.success(listingService.create(
-                userId, request.cardVariantId(), request.cardCondition(), request.description(),
+                userId, request.cardVariantId(), request.cardCondition(), request.grading(), request.description(),
                 request.price(), request.shippingFee(), request.uploadSessionIds()
         ));
     }
@@ -133,7 +139,7 @@ public class ListingController {
             @Valid @RequestBody UpdateListingRequest request
     ) {
         return ApiResponse.success(listingService.update(
-                userId, listingId, request.cardCondition(), request.description(), request.price(), request.shippingFee()
+                userId, listingId, request.cardCondition(), request.grading(), request.description(), request.price(), request.shippingFee()
         ));
     }
 
@@ -193,7 +199,8 @@ public class ListingController {
             @Schema(description = "등록 가능한 카드 Variant ID", example = "6fd16860-e4b2-40a8-a239-b9af9bd6ff17")
             @NotNull UUID cardVariantId,
             @Schema(description = "카드 상태", example = "NEAR_MINT")
-            @NotNull CardCondition cardCondition,
+            CardCondition cardCondition,
+            com.kant.cardhub.listing.domain.Grading grading,
             @Schema(description = "매물 설명", example = "슬리브에 보관해 모서리 손상이 없습니다.")
             @Size(max = 2_000) String description,
             @Schema(description = "상품 가격(원)", example = "30000")
@@ -208,7 +215,8 @@ public class ListingController {
     ) {}
 
     public record UpdateListingRequest(
-            @NotNull CardCondition cardCondition,
+            CardCondition cardCondition,
+            com.kant.cardhub.listing.domain.Grading grading,
             @Size(max = 2_000) String description,
             @Min(500) @Max(100_000_000) long price,
             @Min(0) long shippingFee

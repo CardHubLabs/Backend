@@ -54,7 +54,7 @@ public class OrderConfirmationService {
                 order.getId(), order.getBuyerId(), order.getSellerId(),
                 order.getItems().stream()
                         .map(item -> new TradeCreationPort.ConfirmedItem(
-                                item.getId(), item.getListingId(), item.getCardVariantId(), item.getUnitPrice()))
+                                item.getId(), item.getListingId(), item.getCardVariantId(), item.getUnitPrice(), item.getCardConditionSnapshot(), item.getGrading()))
                         .toList());
         List<UUID> tradeIds = tradeCreationPort.createTrades(confirmed, now);
         eventPublisher.publish(CommerceEvent.orderEvent(

@@ -19,22 +19,69 @@ import java.util.UUID;
 
 public interface ListingRepository extends JpaRepository<Listing, UUID> {
 
-    @Query("""
-            select l from Listing l
-            where l.status = :status
+    String PUBLIC_SEARCH = """
+            from Listing l where l.status = :status
               and l.moderationStatus = :moderationStatus
               and (:cardVariantId is null or l.cardVariantId = :cardVariantId)
               and (:minPrice is null or l.price >= :minPrice)
               and (:maxPrice is null or l.price <= :maxPrice)
-            """)
-    Page<Listing> search(
+              and (:gradingCompany is null or l.grading.company = :gradingCompany)
+              and (:grade is null or l.grading.grade = :grade)
+              and (:freeShipping = false or l.shippingFee = 0)
+              and (:photoOnly = false or exists (select i.id from ListingImage i where i.listingId = l.id))
+              and (:tier is null or :tier = case
+                  when l.grading.company is null then 'RAW'
+                  when l.grading.company = 'PSA' and l.grading.grade = '10' then 'PSA_10'
+                  when l.grading.company = 'PSA' and l.grading.grade = '9' then 'PSA_9'
+                  when l.grading.company = 'PSA' and l.grading.grade = '8' then 'PSA_8'
+                  when l.grading.company = 'BGS' and l.grading.grade in ('9.5', '10') then 'BGS_9_5_UP'
+                  else 'GRADED_OTHER'
+              end)
+            """;
+
+    @Query(value = """
+            select l as listing,
+                   (select u.nickname from User u where u.id = l.sellerId) as sellerNickname,
+                   (select avg(r.rating) from Review r where r.sellerId = l.sellerId) as sellerRating,
+                   (select count(r.id) from Review r where r.sellerId = l.sellerId) as sellerReviewCount,
+                   (select count(i.id) from ListingImage i where i.listingId = l.id) as photoCount
+            """ + PUBLIC_SEARCH + """
+            order by
+              case when :sort = 'priceAsc' then l.price end asc,
+              case when :sort = 'priceDesc' then l.price end desc,
+              case when :sort in ('priceAsc', 'priceDesc') then l.id end asc,
+              case when :sort = 'seller'
+                  then (select avg(r.rating) from Review r where r.sellerId = l.sellerId) end desc nulls last,
+              case when :sort = 'condition' and l.grading.company is not null then 0
+                   when :sort = 'condition' then 1 end asc,
+              case when :sort = 'condition' then case cast(l.cardCondition as String)
+                  when 'MINT' then 0 when 'NEAR_MINT' then 1 when 'LIGHT_PLAYED' then 2
+                  when 'MODERATELY_PLAYED' then 3 when 'HEAVILY_PLAYED' then 4 else 5 end end asc,
+              case when :sort in ('total', 'condition', 'seller') then l.price + l.shippingFee end asc,
+              l.createdAt desc, l.id desc
+            """, countQuery = "select count(l) " + PUBLIC_SEARCH)
+    Page<PublicListing> search(
             @Param("status") ListingStatus status,
             @Param("moderationStatus") ListingModerationStatus moderationStatus,
             @Param("cardVariantId") UUID cardVariantId,
             @Param("minPrice") Long minPrice,
             @Param("maxPrice") Long maxPrice,
+            @Param("sort") String sort,
+            @Param("tier") String tier,
+            @Param("gradingCompany") String gradingCompany,
+            @Param("grade") String grade,
+            @Param("freeShipping") boolean freeShipping,
+            @Param("photoOnly") boolean photoOnly,
             Pageable pageable
     );
+
+    interface PublicListing {
+        Listing getListing();
+        String getSellerNickname();
+        Double getSellerRating();
+        long getSellerReviewCount();
+        long getPhotoCount();
+    }
 
     Page<Listing> findAllBySellerIdAndStatusNot(UUID sellerId, ListingStatus excludedStatus, Pageable pageable);
 

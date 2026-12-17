@@ -47,6 +47,10 @@ public class ListingImage {
         return new ListingImage(listingId, uploadSessionId, storageKey, order, now);
     }
 
+    @Column(name="thumbnail_storage_key",length=500)
+    private String thumbnailStorageKey;
+    public String getThumbnailStorageKey(){return thumbnailStorageKey;}
+    public void setThumbnailStorageKey(String key){thumbnailStorageKey=key;}
     public UUID getId() { return id; }
     public UUID getListingId() { return listingId; }
     public UUID getUploadSessionId() { return uploadSessionId; }

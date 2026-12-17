@@ -36,6 +36,12 @@ public class Trade {
     @Column(nullable = false)
     private long price;
 
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name="card_condition",length=40)
+    private com.kant.cardhub.listing.domain.CardCondition cardCondition;
+    @jakarta.persistence.Embedded
+    private com.kant.cardhub.listing.domain.Grading grading;
+
     @Column(name = "occurred_at", nullable = false)
     private Instant occurredAt;
 
@@ -77,6 +83,15 @@ public class Trade {
         trade.createdAt = occurredAt;
         return trade;
     }
+
+    public static Trade create(UUID orderId, UUID orderItemId, UUID listingId, UUID variantId, UUID buyerId, UUID sellerId, long price, Instant occurredAt, String condition, com.kant.cardhub.listing.domain.Grading grading) {
+        Trade trade = create(orderId, orderItemId, listingId, variantId, buyerId, sellerId, price, occurredAt);
+        trade.cardCondition = condition == null ? null : com.kant.cardhub.listing.domain.CardCondition.valueOf(condition);
+        trade.grading = grading;
+        return trade;
+    }
+    public com.kant.cardhub.listing.domain.CardCondition getCardCondition() { return cardCondition; }
+    public com.kant.cardhub.listing.domain.Grading getGrading() { return grading; }
 
     public void exclude(String reason, Instant now) {
         if (reason == null || reason.isBlank()) {

@@ -57,6 +57,10 @@ public class LocalObjectStorageAdapter implements ObjectStoragePort {
         ));
     }
 
+    @Override public byte[] read(String key) { return get(key).bytes(); }
+    @Override public void write(String key,String contentType,byte[] bytes) {
+        objects.put(key,new LocalObject(contentType,bytes.length,Arrays.copyOf(bytes,bytes.length)));
+    }
     public LocalStoredObject get(String storageKey) {
         LocalObject object = requireObject(storageKey);
         if (object.bytes() == null) throw new IllegalStateException("Object upload is not complete: " + storageKey);

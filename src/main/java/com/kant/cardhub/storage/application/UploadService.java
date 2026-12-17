@@ -29,6 +29,9 @@ public class UploadService {
     private final UploadSessionRepository repository;
     private final ObjectStoragePort objectStorage;
     private final Clock clock;
+    private PhotoThumbnails thumbnails;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setThumbnails(PhotoThumbnails thumbnails) { this.thumbnails=thumbnails; }
 
     public UploadService(UploadSessionRepository repository, ObjectStoragePort objectStorage, Clock clock) {
         this.repository = repository;
@@ -66,8 +69,10 @@ public class UploadService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "파일 내용이 이미지 형식과 일치하지 않습니다.");
         }
         session.verify(metadata.contentType(), metadata.fileSize(), clock.instant());
+        if(thumbnails!=null)session.setThumbnailStorageKey(thumbnails.create(session.getStorageKey()));
         return new UploadView.Completed(
-                session.getId(), session.getStorageKey(), objectStorage.publicUrl(session.getStorageKey())
+                session.getId(), session.getStorageKey(), objectStorage.publicUrl(session.getStorageKey()),
+                objectStorage.publicUrl(session.getThumbnailStorageKey()==null?session.getStorageKey():session.getThumbnailStorageKey())
         );
     }
 
@@ -93,7 +98,7 @@ public class UploadService {
             UploadSession session = sessions.get(id);
             session.attach(ownerId, now);
             attachments.add(new UploadView.Attachment(
-                    session.getId(), session.getStorageKey(), objectStorage.publicUrl(session.getStorageKey())
+                    session.getId(), session.getStorageKey(), objectStorage.publicUrl(session.getStorageKey()),session.getThumbnailStorageKey()
             ));
         }
         return List.copyOf(attachments);
@@ -112,6 +117,7 @@ public class UploadService {
         expired.forEach(session -> {
             session.expire(now);
             objectStorage.delete(session.getStorageKey());
+            if(session.getThumbnailStorageKey()!=null)objectStorage.delete(session.getThumbnailStorageKey());
         });
         return expired.size();
     }

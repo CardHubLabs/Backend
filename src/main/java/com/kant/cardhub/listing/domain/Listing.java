@@ -31,8 +31,11 @@ public class Listing {
     private UUID cardVariantId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "card_condition", nullable = false, length = 40)
+    @Column(name = "card_condition", length = 40)
     private CardCondition cardCondition;
+
+    @jakarta.persistence.Embedded
+    private Grading grading;
 
     @Column(columnDefinition = "text")
     private String description;
@@ -92,7 +95,7 @@ public class Listing {
         this.id = Objects.requireNonNull(id);
         this.sellerId = Objects.requireNonNull(sellerId);
         this.cardVariantId = Objects.requireNonNull(cardVariantId);
-        this.cardCondition = Objects.requireNonNull(cardCondition);
+        this.cardCondition = cardCondition;
         this.description = normalizeDescription(description);
         validateMoney(price, shippingFee);
         this.price = price;
@@ -112,9 +115,34 @@ public class Listing {
             long shippingFee,
             Instant now
     ) {
+        Grading.validate(condition, null);
         return new Listing(
                 UUID.randomUUID(), sellerId, cardVariantId, condition, description, price, shippingFee, now
         );
+    }
+
+    public static Listing create(UUID sellerId, UUID variantId, CardCondition condition, Grading grading, String description, long price, long shippingFee, Instant now) {
+        Grading.validate(condition, grading);
+        Listing listing = new Listing(UUID.randomUUID(), sellerId, variantId, condition, description, price, shippingFee, now);
+        listing.cardCondition = condition;
+        listing.grading = grading;
+        return listing;
+    }
+
+    public Grading getGrading() { return grading; }
+
+    public void update(UUID requesterId, CardCondition condition, Grading grading, String description, long price, long shippingFee, Instant now) {
+        Grading.validate(condition, grading);
+        requireOwner(requesterId);
+        requireNotBlocked();
+        if (status != ListingStatus.ACTIVE && status != ListingStatus.HIDDEN) throw invalidState();
+        validateMoney(price, shippingFee);
+        this.cardCondition = condition;
+        this.grading = grading;
+        this.description = normalizeDescription(description);
+        this.price = price;
+        this.shippingFee = shippingFee;
+        this.updatedAt = now;
     }
 
     public UUID getId() { return id; }

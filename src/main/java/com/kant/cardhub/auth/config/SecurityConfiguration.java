@@ -81,12 +81,14 @@ public class SecurityConfiguration {
                                 "/swagger-ui/**",
                                 "/swagger-ui.html"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/catalog/cards/*/prepare").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/catalog/**",
                                 "/api/v1/listings/**",
                                 "/api/v1/market/**",
                                 "/api/v1/sellers/*/reviews"
                         ).permitAll()
+                        .requestMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )

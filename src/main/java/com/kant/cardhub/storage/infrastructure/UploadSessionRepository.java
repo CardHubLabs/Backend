@@ -14,8 +14,8 @@ public interface UploadSessionRepository extends JpaRepository<UploadSession, UU
     @Query(value = """
             SELECT *
               FROM upload_sessions
-             WHERE status = 'PENDING'
-               AND expires_at <= :now
+             WHERE (status = 'PENDING' AND expires_at <= :now)
+                OR (status = 'VERIFIED' AND verified_at <= :now - INTERVAL '1 day')
              ORDER BY expires_at, id
              LIMIT :limit
                FOR UPDATE SKIP LOCKED
