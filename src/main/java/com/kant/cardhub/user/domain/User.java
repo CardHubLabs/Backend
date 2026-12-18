@@ -29,6 +29,8 @@ public class User {
 
     private LocalDate birthDate;
 
+    private boolean shopPaused;
+
     private Instant termsAgreedAt;
 
     @Column(nullable = false, length = 20)

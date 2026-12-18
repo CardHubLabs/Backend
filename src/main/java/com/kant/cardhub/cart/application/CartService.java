@@ -46,7 +46,7 @@ public class CartService {
         activeUserLock.requireActive(userId);
         Listing listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
-        if (!listing.isReservable()) {
+        if (!listing.isReservable() || listingRepository.paused(listing.getSellerId())) {
             throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
         }
         if (listing.isOwnedBy(userId)) {
@@ -100,7 +100,7 @@ public class CartService {
         cartRepository.delete(item);
     }
 
-    private static CartView.Item toItem(CartItem item, Listing listing) {
+    private CartView.Item toItem(CartItem item, Listing listing) {
         if (listing == null) {
             return new CartView.Item(
                     item.getId(), item.getListingId(), null, null, 0, 0, ListingStatus.DELETED, false,
@@ -110,7 +110,7 @@ public class CartService {
         return new CartView.Item(
                 item.getId(), listing.getId(), listing.getSellerId(), listing.getCardVariantId(),
                 listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
-                listing.isReservable(), item.getCreatedAt()
+                listing.isReservable() && !listingRepository.paused(listing.getSellerId()), item.getCreatedAt()
         );
     }
 }

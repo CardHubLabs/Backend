@@ -14,5 +14,7 @@ public interface ListingReservationPort {
 
     void markSold(List<UUID> listingIds, UUID orderId);
 
+    void hideSold(List<UUID> listingIds);
+
     void reactivateSold(List<UUID> listingIds);
 }

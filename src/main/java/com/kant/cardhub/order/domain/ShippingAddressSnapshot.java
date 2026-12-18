@@ -10,14 +10,19 @@ public record ShippingAddressSnapshot(
         String phoneNumber,
         String postalCode,
         String addressLine1,
-        String addressLine2
+        String addressLine2,
+        String deliveryMemo
 ) {
+    public ShippingAddressSnapshot(String name, String phone, String postalCode, String line1, String line2) {
+        this(name, phone, postalCode, line1, line2, null);
+    }
     public ShippingAddressSnapshot {
         recipientName = requireText(recipientName, "recipientName", 100);
         phoneNumber = requireText(phoneNumber, "phoneNumber", 30);
         postalCode = requireText(postalCode, "postalCode", 20);
         addressLine1 = requireText(addressLine1, "addressLine1", 500);
         addressLine2 = normalizeOptional(addressLine2, 500);
+        deliveryMemo = normalizeOptional(deliveryMemo, 200);
     }
 
     private static String requireText(String value, String name, int maxLength) {

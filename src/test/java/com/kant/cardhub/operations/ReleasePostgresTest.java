@@ -1,0 +1,527 @@
+package com.kant.cardhub.operations;
+
+import com.kant.cardhub.common.error.BusinessException;
+import com.kant.cardhub.listing.application.ListingService;
+import com.kant.cardhub.listing.domain.CardCondition;
+import com.kant.cardhub.offer.application.OfferService;
+import com.kant.cardhub.offer.domain.OfferDecision;
+import com.kant.cardhub.order.application.OrderApplicationService;
+import com.kant.cardhub.order.application.OrderConfirmationService;
+import com.kant.cardhub.order.domain.Order;
+import com.kant.cardhub.order.infrastructure.OrderRepository;
+import com.kant.cardhub.payment.application.*;
+import com.kant.cardhub.payment.application.port.PaymentGateway;
+import com.kant.cardhub.payment.domain.RefundStatus;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Instant;
+import java.util.List;
+import com.kant.cardhub.catalog.domain.CardLanguage;
+import com.kant.cardhub.listing.domain.Grading;
+import com.kant.cardhub.order.api.OrderController.ShippingAddressRequest;
+import com.kant.cardhub.market.reference.PrintingPrices;
+import com.kant.cardhub.market.reference.ReferencePriceStore;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {
+        "spring.datasource.url=${TEST_DB_URL}",
+        "spring.datasource.username=${TEST_DB_USERNAME}",
+        "spring.datasource.password=${TEST_DB_PASSWORD}",
+        "cardhub.fee-waived=false", "cardhub.worker.enabled=false"
+})
+@ActiveProfiles("postgres-test")
+@EnabledIfEnvironmentVariable(named="TEST_DB_URL", matches="jdbc:postgresql://(localhost|127[.]0[.]0[.]1):[0-9]+/[a-z_]+_test")
+class ReleasePostgresTest {
+    @Autowired JdbcTemplate db;
+    @Autowired ShopController shop;
+    @Autowired OperationsSearch search;
+    @Autowired com.kant.cardhub.catalog.application.CatalogService catalog;
+    @Autowired com.kant.cardhub.market.api.MarketController market;
+    @Autowired com.kant.cardhub.order.api.OrderController orderApi;
+    @Autowired AddressController addresses;
+    @Autowired CaseController cases;
+    @Autowired CollectionService collection;
+    @Autowired ReconciliationService reconciliation;
+    @Autowired PrintingPrices mappings;
+    @Autowired ReferencePriceStore references;
+    @Autowired tools.jackson.databind.ObjectMapper json;
+    @Autowired com.kant.cardhub.alert.application.PriceAlertService alerts;
+    @Autowired com.kant.cardhub.storage.application.UploadService uploads;
+    @Autowired com.kant.cardhub.storage.infrastructure.LocalObjectStorageAdapter storage;
+    static final UUID ANCHOR=UUID.fromString("40000000-0000-0000-0000-000000000001");
+    @Autowired SellerService sellers;
+    @Autowired OfferService offers;
+    @Autowired ListingService listings;
+    @Autowired OrderApplicationService orders;
+    @Autowired OrderConfirmationService confirmation;
+    @Autowired OrderRepository repository;
+    @Autowired PaymentPreparationService preparation;
+    @Autowired PaymentFinalizationService finalization;
+    @Autowired RefundRequestService requests;
+    @Autowired RefundTransactionService refunds;
+    @Autowired SettlementService settlements;
+    @Autowired TransactionTemplate tx;
+    @Autowired SupportService support;
+    @Autowired com.kant.cardhub.user.application.UserService accounts;
+    @Autowired com.kant.cardhub.notification.application.NotificationService notifications;
+
+    @Test
+    void lateShippingNotifiesEachPartyOnceAndPreventsWithdrawalDuringSale() {
+        Order order = draft(null);
+        pay(order);
+        assertThatThrownBy(() -> accounts.withdraw(seller)).isInstanceOf(BusinessException.class);
+        db.update("update orders set ship_by=now()-interval '1 hour' where id=?",order.getId());
+        var worker = new MarketplaceWorker(db,notifications,accounts);
+        tx.executeWithoutResult(ignored -> {
+            worker.notifyOverdue();
+            worker.notifyOverdue();
+        });
+        assertThat(db.queryForObject("""
+            select count(*) from notifications where reference_id=? and type='SHIPMENT_OVERDUE'
+            """,Long.class,order.getId())).isEqualTo(2);
+    }
+
+    @Test
+    void withdrawalRedactsContactAndAccountDataAndRetiresTheAccount() {
+        accounts.withdraw(seller);
+        assertThat(state("select email_ciphertext from seller_profiles where user_id=?",seller)).isEmpty();
+        assertThat(state("select account_ciphertext from payout_accounts where seller_id=?",seller)).isEmpty();
+        assertThatThrownBy(() -> sellers.inspect(admin,seller,"withdrawn")).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void refundBeforePayoutReversesTheHeldAmountAndExcludesTheTrade() {
+        Order order = draft(null);
+        UUID id = confirm(order);
+        var refund = requests.adminRefund(admin,order.getId(),"분쟁 환불");
+        assertThat(state("select status from settlements where id=?",id)).isEqualTo("HELD");
+        refunds.prepare(refund.getId());
+        var ok = PaymentGateway.PaymentGatewayResult.approved("CANCELED",Instant.now());
+        refunds.finalizeRefund(refund.getId(),1,ok);
+        assertThat(state("select status from settlements where id=?",id)).isEqualTo("REVERSED");
+        assertThat(db.queryForObject("select excluded from trades where order_id=?",Boolean.class,order.getId())).isTrue();
+        assertThatThrownBy(() -> settlements.change(admin,id,SettlementService.Action.PAY,
+                new SettlementService.Receipt("test-"+id,12500,profile.accountId()),null)).isInstanceOf(BusinessException.class);
+    }
+
+    @Autowired org.springframework.web.context.WebApplicationContext web;
+
+    @Test
+    void sensitiveRoutesRequireAdminAndSelfReadIsMasked() throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
+                .apply(springSecurity()).build();
+        var member = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                .user(seller.toString()).roles("USER");
+        var operator = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                .user(admin.toString()).roles("ADMIN");
+        mvc.perform(get("/api/v1/users/me/seller")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/users/me/seller").with(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lastFour").value("7890"))
+                .andExpect(jsonPath("$.data.number").doesNotExist())
+                .andExpect(jsonPath("$.data.phone").doesNotExist());
+        for (String path : java.util.List.of("sellers","settlements","audit-logs","support")) {
+            mvc.perform(get("/api/v1/admin/"+path).with(member)).andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/admin/"+path).with(operator)).andExpect(status().isOk());
+        }
+        mvc.perform(post("/api/v1/admin/sellers/"+seller+"/inspect").with(member)
+                .contentType("application/json").content("{\"reason\":\"test\"}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/users/me/seller/verification").with(member)
+                .contentType("application/json").content("""
+                    {"sellerType":"BUSINESS","phone":"01012345678","email":"a@example.test"}
+                    """)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void disputesFreezePayoutUntilASeparateAuditedRelease() {
+        Order order = draft(null);
+        UUID payout = confirm(order);
+        var request = new SupportService.Request(SupportService.Category.DAMAGED,order.getId(),null,null,"파손");
+        assertThatThrownBy(() -> support.create(seller,request)).isInstanceOf(SecurityException.class);
+        UUID ticket = support.create(buyer,request);
+        assertThatThrownBy(() -> support.create(buyer,request)).isInstanceOf(IllegalStateException.class);
+        assertThat(support.list(seller,0)).extracting(row -> row.get("id")).containsExactly(ticket);
+        assertThat(state("select status from settlements where id=?",payout)).isEqualTo("HELD");
+        assertThatThrownBy(() -> settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"검토"))
+                .isInstanceOf(BusinessException.class);
+        support.resolve(admin,ticket,"구매자가 거래 진행에 동의했습니다.");
+        assertThat(support.list(buyer,0).getFirst().get("reply")).isNotNull();
+        assertThat(state("select status from settlements where id=?",payout)).isEqualTo("HELD");
+        settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"양측 합의");
+        assertThat(state("select status from settlements where id=?",payout)).isEqualTo("SCHEDULED");
+    }
+
+    @Test
+    void disputeBlocksBothAutomaticAndBuyerConfirmation() {
+        Order order = draft(null);
+        pay(order);
+        tx.executeWithoutResult(unused -> {
+            var o = repository.findByIdForUpdate(order.getId()).orElseThrow();
+            o.markShipped(seller,Instant.now());
+            o.markDelivered(Instant.now());
+        });
+        support.create(buyer,new SupportService.Request(SupportService.Category.FAKE,order.getId(),null,null,"위조 의심"));
+        assertThatThrownBy(() -> confirmation.confirm(buyer,order.getId())).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> confirmation.autoConfirm(order.getId())).isInstanceOf(IllegalStateException.class);
+        assertThat(settlements.list(seller,0)).isEmpty();
+    }
+
+    UUID seller, buyer, admin, listing;
+    SellerService.Profile profile;
+
+    private UUID user(String role) {
+        UUID id = UUID.randomUUID();
+        db.update("""
+            insert into users(id,nickname,role,status,birth_date,terms_agreed_at,created_at,updated_at)
+            values(?,?,?,'ACTIVE',date '1990-01-01',now(),now(),now())
+            """,id,"u"+id.toString().substring(0,10),role);
+        return id;
+    }
+
+    @BeforeEach
+    void fixture() {
+        seller = user("USER");
+        buyer = user("USER");
+        admin = user("ADMIN");
+        sellers.apply(seller,new SellerService.Application("INDIVIDUAL","01000001234","test@example.test"));
+        profile = sellers.account(seller,new SellerService.Account("테스트은행","1234567890","테스트"));
+        listing = UUID.randomUUID();
+        db.update("""
+            insert into listings(id,seller_id,card_variant_id,card_condition,price,shipping_fee,status,version,created_at,updated_at)
+            values(?,?,'40000000-0000-0000-0000-000000000001','NEAR_MINT',10000,3000,'ACTIVE',0,now(),now())
+            """,listing,seller);
+        assertThatThrownBy(() -> draft(null)).isInstanceOf(BusinessException.class);
+        var evidence = sellers.inspect(admin,seller,"본인 확인");
+        assertThat(evidence.number()).isEqualTo("1234567890");
+        assertThat(db.queryForObject("select account_ciphertext from payout_accounts where seller_id=?",String.class,seller))
+                .doesNotContain("1234567890");
+        var review = new SellerService.Review(profile.verificationId(),profile.accountId(),true,true,"QA-TEST");
+        assertThatThrownBy(() -> sellers.verify(seller,seller,review)).isInstanceOf(BusinessException.class);
+        assertThat(sellers.verify(admin,seller,review).ready()).isTrue();
+    }
+
+    private Order draft(UUID offer) {
+        return orders.createSingle(buyer,listing,offer,"Seoul test address");
+    }
+
+    private void pay(Order order) {
+        var cmd = new PaymentCommand(buyer,order.getId(),"test-"+order.getId(),order.getOrderNo(),
+                order.getTotalAmount(),"idem-"+order.getId());
+        var attempt = preparation.prepare(cmd);
+        var result = PaymentGateway.PaymentGatewayResult.approved("DONE",Instant.now());
+        finalization.finalizeResult(attempt.paymentId(),result);
+        assertThat(preparation.prepare(cmd).callGateway()).isFalse();
+    }
+
+    private String state(String sql, UUID id) {
+        return db.queryForObject(sql, String.class,id);
+    }
+
+    @Test
+    void quoteSurvivesCancellationAndIsConsumedOnceOnApproval() {
+        var offer = offers.create(buyer,listing,8000);
+        offers.respond(seller,offer.id(),OfferDecision.COUNTER,8500L);
+        offers.respond(buyer,offer.id(),OfferDecision.ACCEPT,null);
+        assertThatThrownBy(() -> listings.hide(seller,listing)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> listings.update(seller,listing,CardCondition.NEAR_MINT,null,null,11000,3000,0L))
+                .isInstanceOf(BusinessException.class);
+        var first = draft(offer.id());
+        assertThat(first.getTotalAmount()).isEqualTo(11500);
+        orders.cancel(buyer,first.getId());
+        assertThat(state("select status from offers where id=?",offer.id())).isEqualTo("ACCEPTED");
+        long version = listings.detail(listing).version();
+        assertThatThrownBy(() -> listings.update(seller,listing,CardCondition.NEAR_MINT,null,null,7000,3000,0L))
+                .isInstanceOf(BusinessException.class);
+        listings.update(seller,listing,CardCondition.NEAR_MINT,null,null,7000,3000,version);
+        var next = draft(offer.id());
+        assertThat(next.getTotalAmount()).isEqualTo(10000);
+        pay(next);
+        assertThat(state("select status from offers where id=?",offer.id())).isEqualTo("CONSUMED");
+        assertThat(db.queryForObject("select count(*) from order_items where source_offer_id=?",Long.class,offer.id())).isOne();
+    }
+
+    private UUID confirm(Order order) {
+        pay(order);
+        tx.executeWithoutResult(unused -> {
+            Order locked = repository.findByIdForUpdate(order.getId()).orElseThrow();
+            locked.markShipped(seller,Instant.now());
+            locked.markDelivered(Instant.now());
+        });
+        confirmation.confirm(buyer,order.getId());
+        return db.queryForObject("select id from settlements where order_id=?",UUID.class,order.getId());
+    }
+
+    @Test
+    void receiptIsIdempotentAndRefundAfterPaymentRequiresRecovery() {
+        var order = draft(null);
+        UUID id = confirm(order);
+        var receipt = new SettlementService.Receipt("test-"+id,12500,profile.accountId());
+        assertThatThrownBy(() -> settlements.change(admin,id,SettlementService.Action.PAY,receipt,null))
+                .isInstanceOf(BusinessException.class);
+        settlements.change(admin,id,SettlementService.Action.CLAIM,null,null);
+        assertThatThrownBy(() -> settlements.change(buyer,id,SettlementService.Action.CLAIM,null,null))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> settlements.change(buyer,id,SettlementService.Action.PAY,receipt,null))
+                .isInstanceOf(BusinessException.class);
+        settlements.change(admin,id,SettlementService.Action.PAY,receipt,null);
+        settlements.change(admin,id,SettlementService.Action.PAY,receipt,null);
+        assertThat(settlements.history(id)).hasSize(3);
+        var refund = requests.adminRefund(admin,order.getId(),"오배송");
+        refunds.prepare(refund.getId());
+        var approved = PaymentGateway.PaymentGatewayResult.approved("CANCELED",Instant.now());
+        refunds.finalizeRefund(refund.getId(),1,approved);
+        assertThat(state("select status from settlements where id=?",id)).isEqualTo("RECOVERY_REQUIRED");
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("HIDDEN");
+        settlements.change(admin,id,SettlementService.Action.RECOVER,
+                new SettlementService.Receipt("recovery-"+id,12500,profile.accountId()),null);
+        assertThat(state("select status from settlements where id=?",id)).isEqualTo("RECOVERED");
+    }
+
+    @Test
+    void rejectionAndStaleResponseCannotCancelAnotherAttempt() {
+        var order = draft(null);
+        pay(order);
+        var first = requests.request(buyer,order.getId(),"단순 취소");
+        requests.reject(admin,first.getId(),"검토 필요");
+        var second = requests.cancelSale(seller,order.getId(),"재고 없음");
+        assertThat(refunds.prepare(second.getId()).attempt()).isEqualTo(2);
+        var ok = PaymentGateway.PaymentGatewayResult.approved("CANCELED",Instant.now());
+        assertThat(refunds.finalizeRefund(first.getId(),1,ok)).isEqualTo(RefundStatus.PROCESSING);
+        assertThat(refunds.finalizeRefund(second.getId(),2,ok)).isEqualTo(RefundStatus.APPROVED);
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("HIDDEN");
+    }
+    private static byte[] png(int color) throws Exception {
+        var buffer = new java.io.ByteArrayOutputStream();
+        var img = new java.awt.image.BufferedImage(32,32,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        img.setRGB(0,0,color);
+        javax.imageio.ImageIO.write(img,"png",buffer);
+        return buffer.toByteArray();
+    }
+
+    private UUID upload(int color) throws Exception {
+        byte[] image=png(color);
+        var target=uploads.presign(seller,"test.png","image/png",image.length);
+        storage.put(target.storageKey(),"image/png",image);
+        var result=uploads.complete(seller,target.uploadSessionId());
+        assertThat(result.storageKey()).isNotEqualTo(target.storageKey());
+        return result.uploadSessionId();
+    }
+
+    @Test
+    void declaredPrintingsUseSeparateMarketsAndVerifiedPhotos() throws Exception {
+        var a=upload(1);
+        var copy=upload(1);
+        assertThatThrownBy(()->listings.create(seller,ANCHOR,CardLanguage.KO,CardCondition.NEAR_MINT,null,
+                null,17000,0,List.of(a,copy))).isInstanceOf(BusinessException.class);
+        var ko=listings.create(seller,ANCHOR,CardLanguage.KO,CardCondition.NEAR_MINT,null,
+                null,17000,0,List.of(a,upload(2)));
+        var card=catalog.cards(null,com.kant.cardhub.catalog.domain.GameCode.POKEMON,"4/102",null,null,true,
+                null,null,"",0,20,null,CardLanguage.EN).items().getFirst();
+        assertThat(card.editionVariantId()).isEqualTo(ANCHOR);
+        assertThat(card.activeAsks()).anyMatch(ask->ask.language()==CardLanguage.KO && ask.variantId().equals(ko.cardVariantId()));
+        assertThat(catalog.variantEditions(ANCHOR)).anyMatch(e->e.language()==CardLanguage.KO && e.sellerDeclared());
+        assertThat(ko.images()).extracting(img->img.side().name()).containsExactly("FRONT","BACK");
+        var cert=String.format("%09d",Math.floorMod(seller.hashCode(),1000000000));
+        var psa=new Grading("PSA","10",null,cert);
+        var ja=listings.create(seller,ANCHOR,CardLanguage.JA,null,psa,null,25000,0,List.of(upload(3),upload(4)));
+        assertThat(List.of(ko.cardVariantId(),ja.cardVariantId(),ANCHOR)).doesNotHaveDuplicates();
+        var more=List.of(upload(5),upload(6));
+        assertThatThrownBy(()->listings.create(seller,ANCHOR,CardLanguage.EN,null,psa,null,21000,0,more))
+                .isInstanceOf(BusinessException.class);
+        var second=listings.create(seller,ANCHOR,CardLanguage.JA,CardCondition.NEAR_MINT,null,null,3500,0,more);
+        assertThat(second.cardVariantId()).isEqualTo(ja.cardVariantId());
+        var alert=alerts.createForVariant(buyer,ja.cardVariantId(),10,"PSA:10:");
+        assertThat(alert.getBaselinePrice()).isEqualTo(25000);
+        assertThat(alerts.evaluateVariant(ja.cardVariantId())).isZero();
+        assertThat(shop.psa("pokemon",0,24).data().items()).extracting(ShopController.PsaCard::englishVariantId)
+                .contains(ANCHOR);
+        assertThat(shop.listings(seller,null,"","recent",0,24).data().items()).hasSize(4);
+        assertThat(shop.mine(seller).data().profile().paused()).isFalse();
+        shop.update(seller,new ShopController.Settings("상점",true,"휴가"));
+        assertThat(shop.listings(seller,null,"","recent",0,24).data().items()).isEmpty();
+        assertThatThrownBy(()->draft(null)).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void ordersAreReplayedForPortfolioAndDexAndFullRefundRollsBack() {
+        Order order=draft(null);
+        assertThat(collection.portfolio(buyer,null).quantity()).isZero();
+        confirm(order);
+        assertThat(orderApi.detail(buyer,order.getId()).data().reviewed()).isFalse();
+        assertThat(market.recentTrades(ANCHOR,100,"NEAR_MINT",null,null,null).data())
+                .extracting(t->t.listingId()).contains(listing);
+        assertThat(market.recentTrades(ANCHOR,100,null,"PSA","10",null).data())
+                .extracting(t->t.listingId()).doesNotContain(listing);
+        assertThat(collection.portfolio(buyer,null).quantity()).isOne();
+        assertThat(collection.portfolio(buyer,null).cost()).isEqualTo(10000);
+        assertThat(collection.portfolio(seller,null).salesWithoutCost()).isOne();
+        assertThat(collection.history(buyer,null,7)).hasSize(7);
+        assertThat(collection.dex(buyer,null,null,true,0,20).owned()).isOne();
+        var refund=requests.adminRefund(admin,order.getId(),"전액 환불");
+        assertThat(collection.portfolio(buyer,null).quantity()).isOne();
+        refunds.prepare(refund.getId());
+        refunds.finalizeRefund(refund.getId(),1,PaymentGateway.PaymentGatewayResult.approved("CANCELED",Instant.now()));
+        assertThat(collection.portfolio(buyer,null).quantity()).isZero();
+        assertThat(collection.portfolio(seller,null).sales()).isEmpty();
+        assertThat(collection.dex(buyer,null,null,true,0,20).owned()).isZero();
+    }
+
+    @Test
+    void savedAddressesArePrivateAndHaveOneDefault() {
+        var address=new ShippingAddressRequest("구매자","01000000000","01234","서울","101호","문 앞");
+        UUID first=addresses.create(buyer,new AddressController.Input("집",address,false)).data();
+        UUID other=addresses.create(buyer,new AddressController.Input("직장",address,true)).data();
+        assertThat(state("select address_ciphertext from saved_addresses where id=?",first)).doesNotContain("서울","문 앞");
+        assertThat(addresses.list(seller).data()).isEmpty();
+        assertThatThrownBy(()->addresses.makeDefault(seller,first)).isInstanceOf(BusinessException.class);
+        assertThat(addresses.list(buyer).data()).filteredOn(AddressController.Saved::isDefault)
+                .extracting(AddressController.Saved::id).containsExactly(other);
+        addresses.delete(buyer,other);
+        assertThat(addresses.list(buyer).data().getFirst().isDefault()).isTrue();
+    }
+
+    @Test
+    void evidenceIsPrivateAndNeitherReturnNorUncertainTransferCanBeBypassed() throws Exception {
+        var order=draft(null);
+        UUID id=confirm(order);
+        settlements.change(admin,id,SettlementService.Action.CLAIM,null,null);
+        UUID ticket=support.create(buyer,new SupportService.Request(SupportService.Category.DAMAGED,
+                order.getId(),null,null,"파손"));
+        assertThat(db.queryForObject("select count(*) from public_trades where order_id=?",Integer.class,order.getId())).isZero();
+        var request=new org.springframework.mock.web.MockHttpServletRequest();
+        request.setContentType("image/png");
+        request.setContent(png(1));
+        var file=cases.upload(buyer,ticket,request).data();
+        assertThat(cases.download(seller,ticket,file).getBody()).isEqualTo(png(1));
+        assertThatThrownBy(()->cases.download(UUID.randomUUID(),ticket,file)).isInstanceOf(BusinessException.class);
+        cases.request(buyer,order.getId(),new CaseController.ReturnRequest(ticket,"파손"));
+        cases.decide(admin,ticket,new CaseController.Decision(true,"반송 필요"));
+        assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"반품중")).isInstanceOf(BusinessException.class);
+        settlements.change(admin,id,SettlementService.Action.CANCEL_CLAIM,null,"은행 미송금 확인");
+        assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"반품중")).isInstanceOf(BusinessException.class);
+        cases.ship(buyer,ticket,new CaseController.Tracking("kr.cjlogistics","100000000001"));
+        assertThatThrownBy(()->cases.receive(buyer,ticket)).isInstanceOf(BusinessException.class);
+        cases.receive(seller,ticket);
+        var refund=requests.adminRefund(admin,order.getId(),"반품 완료");
+        refunds.prepare(refund.getId());
+        refunds.finalizeRefund(refund.getId(),1,PaymentGateway.PaymentGatewayResult.approved("CANCELED",Instant.now()));
+        support.resolve(admin,ticket,"전액 환불 완료");
+        assertThat(state("select status from settlements where id=?",id)).isEqualTo("REVERSED");
+    }
+    @Test
+    void mappingMatchesProductLanguageGameAndOnlyExplicitGrades() {
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            mappings.link(admin,ANCHOR,"test_product","대조 완료");
+            var target=mappings.next().orElseThrow();
+            assertThat(target.variant()).isEqualTo(ANCHOR);
+            var source="""
+                {"data":{"id":"test_product","language":"en","game":"pokemon","gradedPrices":[
+                {"grader":"raw","grade":"ungraded","currency":"USD","price":1.23,"updatedAt":"2026-10-05T09:20:50Z"},
+                {"grader":"any","grade":"10","currency":"USD","price":4,"updatedAt":"2026-10-05T09:20:50Z"},
+                {"grader":"psa","grade":"10","currency":"USD","price":29.5,"updatedAt":"2026-10-05T09:20:50Z"}]}}
+                """;
+            mappings.apply(target,json.readTree(source));
+            assertThat(references.get(ANCHOR)).filteredOn(p->p.provider().equals("TCGGRAPH"))
+                    .singleElement().satisfies(p->assertThat(p.amount()).isEqualByComparingTo("1.23"));
+            assertThat(references.get(ANCHOR,"PSA:10:")).singleElement()
+                    .satisfies(p->assertThat(p.amount()).isEqualByComparingTo("29.5"));
+            assertThat(references.get(ANCHOR,"PSA:9:")).isEmpty();
+            mappings.failed(target);
+            assertThat(references.get(ANCHOR,"PSA:10:")).hasSize(1);
+            mappings.apply(target,json.readTree(source.replace("\"en\"","\"ja\"")));
+            assertThat(references.get(ANCHOR,"PSA:10:")).isEmpty();
+            assertThat(mappings.links(0).getFirst().lastError()).isEqualTo("IDENTITY_MISMATCH");
+        });
+    }
+
+    @Test
+    void reconciliationRetainsHoldsAndDoesNotReportMissingDaysAsSynced() {
+        var order=draft(null);
+        var payout=confirm(order);
+        var at=java.time.OffsetDateTime.parse("2025-02-01T00:15:30+09:00");
+        var day=at.toLocalDate();
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            db.update("update payments set approved_at=? where order_id=?",at,order.getId());
+            assertThat(reconciliation.report(day).synced()).isFalse();
+            var event=new ReconciliationService.Event("sample",order.getOrderNo(),"KRW",13000,"DONE",at);
+            assertThat(reconciliation.replace(day,List.of(event),admin).differences()).isEmpty();
+            var cancel=new ReconciliationService.Event("cancel",order.getOrderNo(),"KRW",-13000,"CANCELED",at.plusMinutes(1));
+            assertThat(reconciliation.replace(day,List.of(event,cancel),admin).differences())
+                    .extracting(ReconciliationService.Difference::event).containsExactly("CANCELED");
+            assertThat(state("select status from settlements where id=?",payout)).isEqualTo("HELD");
+            assertThatThrownBy(()->settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"확인"))
+                    .isInstanceOf(BusinessException.class);
+            assertThat(reconciliation.replace(day,List.of(event),admin).differences()).isEmpty();
+            assertThat(state("select status from settlements where id=?",payout)).isEqualTo("HELD");
+        });
+    }
+
+    @Test
+    void rejectedSellerMustResubmitWithFreshReview() {
+        var id=user("USER");
+        var application=new SellerService.Application("INDIVIDUAL","01000001234","sample@example.test");
+        sellers.apply(id,application);
+        var old=sellers.account(id,new SellerService.Account("테스트은행","1234567890","테스트"));
+        var rejection=new SellerService.Reject(old.verificationId(),old.accountId(),"보완 필요");
+        assertThat(sellers.reject(admin,id,rejection).status()).isEqualTo("REJECTED");
+        assertThatThrownBy(()->sellers.requireReady(id)).isInstanceOf(BusinessException.class);
+        var next=sellers.apply(id,application);
+        assertThat(next.verificationId()).isNotEqualTo(old.verificationId());
+        assertThatThrownBy(()->sellers.reject(admin,id,rejection)).isInstanceOf(BusinessException.class);
+        assertThat(sellers.profile(id).ready()).isFalse();
+    }
+    @Test
+    void adminSearchAndInvalidListingRequests() throws Exception {
+        var o=draft(null);
+        for (var kind:OperationsSearch.Kind.values()) search.find(kind,"","",0);
+        assertThat(search.find(OperationsSearch.Kind.ORDER,o.getOrderNo(),"",0).data())
+                .extracting(OperationsSearch.Item::id).containsExactly(o.getId());
+        var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
+                .apply(springSecurity()).build();
+        var member=org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                .user(seller.toString()).roles("USER");
+        for (String path: List.of("search?kind=USER","external-printings","reconciliation?day=2026-11-01"))
+            mvc.perform(get("/api/v1/admin/"+path).with(member)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/sellers/"+seller)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/users/me/addresses")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/listings").with(member).contentType("application/json").content("""
+                {"cardVariantId":"%s","language":"JA","cardCondition":"MINT","price":5000,
+                 "photos":[{"side":"FRONT","uploadSessionId":"%s"},{"side":"FRONT","uploadSessionId":"%s"}]}
+                """.formatted(ANCHOR,UUID.randomUUID(),UUID.randomUUID()))).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/listings").with(member).contentType("application/json").content("""
+                {"cardVariantId":"%s","cardCondition":"MINT","price":5000,"uploadSessionIds":["%s","%s"]}
+                """.formatted(ANCHOR,UUID.randomUUID(),UUID.randomUUID()))).andExpect(status().isBadRequest());
+    }
+    @Test
+    void concurrentPayoutClaimsHaveExactlyOneOwner() throws Exception {
+        var order=draft(null);
+        UUID payout=confirm(order);
+        var actors=List.of(admin,user("ADMIN"));
+        var gate=new java.util.concurrent.CyclicBarrier(2);
+        try (var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var jobs=actors.stream().map(actor -> pool.submit(()->{
+                gate.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    settlements.change(actor,payout,SettlementService.Action.CLAIM,null,null);
+                    return true;
+                } catch (BusinessException denied) { return false; }
+            })).toList();
+            int winners=0;
+            for (var job:jobs) if (job.get(10,java.util.concurrent.TimeUnit.SECONDS)) winners++;
+            assertThat(winners).isOne();
+        }
+        assertThat(settlements.history(payout)).filteredOn(e->"CLAIM".equals(e.get("action"))).hasSize(1);
+    }
+}

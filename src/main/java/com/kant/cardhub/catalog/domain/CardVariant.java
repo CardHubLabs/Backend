@@ -34,6 +34,29 @@ public class CardVariant {
     @Column(name = "image_url", length = 1000)
     private String imageUrl;
 
+    @Column(name = "source_image_id", length = 255)
+    private String sourceImageId;
+
+    @Column(name = "english_variant_id")
+    private UUID englishVariantId;
+
+    private boolean sellerDeclared;
+    public boolean isSellerDeclared() { return sellerDeclared; }
+
+    public CardVariant declaredEdition(CardLanguage edition, Instant now) {
+        if (language != CardLanguage.EN || edition == CardLanguage.EN) throw new IllegalArgumentException();
+        CardVariant result = create(cardId, edition, "EDITION-" + id, rarity, null, versionType, printType, true, now);
+        result.englishVariantId = id;
+        result.sellerDeclared = true;
+        return result;
+    }
+
+    @Column(name = "effect", columnDefinition = "TEXT")
+    private String effect;
+
+    @Column(name = "game_attributes", columnDefinition = "TEXT")
+    private String gameAttributes;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "version_type", nullable = false, length = 30)
     private VersionType versionType;
@@ -125,6 +148,10 @@ public class CardVariant {
     public String getVersion() { return version; }
     public String getRarity() { return rarity; }
     public String getImageUrl() { return imageUrl; }
+    public String getSourceImageId() { return sourceImageId; }
+    public UUID getEnglishVariantId() { return englishVariantId; }
+    public String getEffect() { return effect; }
+    public String getGameAttributes() { return gameAttributes; }
     public VersionType getVersionType() { return versionType; }
     public PrintType getPrintType() { return printType; }
     public boolean isListable() { return listable; }
@@ -167,6 +194,11 @@ public class CardVariant {
 
     public void setListable(boolean listable, Instant now) {
         this.listable = listable;
+        this.updatedAt = Objects.requireNonNull(now);
+    }
+
+    public void setEnglishVariantId(UUID englishVariantId, Instant now) {
+        this.englishVariantId = englishVariantId;
         this.updatedAt = Objects.requireNonNull(now);
     }
 

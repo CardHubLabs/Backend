@@ -43,6 +43,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 )
 @ActiveProfiles({"test", "prod"})
 class ProductionAdapterContextTest {
+    @Autowired com.kant.cardhub.operations.CheckoutPolicy policy;
+
+    @Test
+    void realAdapterConfigurationKeepsNewSalesClosedByDefault() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(policy::requireOpen)
+                .isInstanceOf(com.kant.cardhub.common.error.BusinessException.class);
+    }
+
 
     @Autowired PaymentGateway paymentGateway;
     @Autowired ShipmentTrackingPort shipmentTrackingPort;

@@ -58,9 +58,21 @@ public class PriceAlertController {
             @CurrentUserId UUID userId,
             @Valid @RequestBody CreatePriceAlertRequest request
     ) {
+        String segment = "*";
+        if (request.condition()!=null || request.gradingCompany()!=null || request.grade()!=null || request.label()!=null) {
+            if (request.cardVariantId()==null) throw new IllegalArgumentException("상태별 알림은 판본을 지정해 주세요.");
+            if (request.condition()!=null) {
+                if (request.gradingCompany()!=null || request.grade()!=null || request.label()!=null)
+                    throw new IllegalArgumentException("일반 상태와 감정 정보는 동시에 지정할 수 없습니다.");
+                segment = request.condition().name();
+            } else {
+                com.kant.cardhub.listing.domain.Grading.validateGrade(request.gradingCompany(),request.grade());
+                segment = request.gradingCompany()+":"+request.grade()+":"+(request.label()==null?"":request.label().trim());
+            }
+        }
         PriceAlert alert = request.cardVariantId() != null
                 ? priceAlertService.createForVariant(
-                        userId, request.cardVariantId(), request.thresholdPercentage())
+                        userId, request.cardVariantId(), request.thresholdPercentage(),segment)
                 : priceAlertService.create(
                         userId, request.listingId(), request.thresholdPercentage());
         return ApiResponse.success(PriceAlertResponse.from(alert));
@@ -110,11 +122,13 @@ public class PriceAlertController {
                     example = "786d3e18-ab50-4573-acd4-012356c4fe04"
             ) UUID listingId,
             @Schema(description = "기준가 대비 하락 알림 비율(%)", example = "10", defaultValue = "10")
-            @Min(1) @Max(99) Integer thresholdPercentage
+            @Min(1) @Max(99) Integer thresholdPercentage,
+            com.kant.cardhub.listing.domain.CardCondition condition, String gradingCompany,
+            String grade, @jakarta.validation.constraints.Size(max=50) String label
     ) {
         @Deprecated(since = "v1", forRemoval = false)
         public CreatePriceAlertRequest(UUID listingId, Integer thresholdPercentage) {
-            this(null, listingId, thresholdPercentage);
+            this(null, listingId, thresholdPercentage,null,null,null,null);
         }
 
         @AssertTrue(message = "exactly one of cardVariantId and listingId is required")
@@ -132,6 +146,7 @@ public class PriceAlertController {
                     nullable = true,
                     example = "786d3e18-ab50-4573-acd4-012356c4fe04"
             ) UUID listingId,
+            String segment,
             long baselinePrice,
             int thresholdPercentage,
             boolean active,
@@ -141,7 +156,7 @@ public class PriceAlertController {
     ) {
         static PriceAlertResponse from(PriceAlert alert) {
             return new PriceAlertResponse(
-                    alert.getId(), alert.getCardVariantId(), alert.getListingId(), alert.getBaselinePrice(),
+                    alert.getId(), alert.getCardVariantId(), alert.getListingId(), alert.getSegment(), alert.getBaselinePrice(),
                     alert.getThresholdPercentage(), alert.isActive(), alert.getTriggeredPrice(),
                     alert.getTriggeredAt(), alert.getCreatedAt()
             );

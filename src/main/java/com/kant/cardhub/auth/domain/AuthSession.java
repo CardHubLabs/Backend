@@ -88,6 +88,12 @@ public class AuthSession {
         return !now.isBefore(expiresAt);
     }
 
+    public boolean concurrentRotation(Instant now, String agent, String addressHash) {
+        return replacedBySessionId != null && revokedAt != null && now.isBefore(revokedAt.plusSeconds(5))
+                && userAgent != null && userAgent.equals(truncate(agent, 512))
+                && ipHash != null && ipHash.equals(addressHash);
+    }
+
     public boolean revoked() {
         return revokedAt != null;
     }

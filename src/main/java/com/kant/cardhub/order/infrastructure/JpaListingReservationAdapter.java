@@ -18,6 +18,15 @@ import java.util.UUID;
 @Repository
 public class JpaListingReservationAdapter implements ListingReservationPort {
 
+    private final com.kant.cardhub.offer.application.OfferService offers;
+
+    private final java.time.Clock clock;
+
+    public JpaListingReservationAdapter(com.kant.cardhub.offer.application.OfferService offers, java.time.Clock clock) {
+        this.clock = clock;
+        this.offers = offers;
+    }
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -46,7 +55,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                     .toList();
             @SuppressWarnings("unchecked")
             List<Object[]> participantRows = entityManager.createNativeQuery("""
-                            select id, status
+                            select id, status, shop_paused
                               from users
                              where id in (:participantIds)
                              order by id
@@ -54,6 +63,8 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                             """)
                     .setParameter("participantIds", participantIds)
                     .getResultList();
+            if (participantRows.stream().anyMatch(row -> row[0].equals(sellerIds.getFirst()) && Boolean.TRUE.equals(row[2])))
+                throw new BusinessException(ErrorCode.LISTING_INVALID_STATE, "휴무 중인 상점입니다.");
             if (participantRows.size() != participantIds.size()
                     || participantRows.stream().anyMatch(row -> !"ACTIVE".equals(String.valueOf(row[1])))) {
                 throw new BusinessException(
@@ -72,7 +83,8 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                                  where li.listing_id = l.id
                                  order by li.sort_order, li.id
                                  limit 1) as primary_image_storage_key,
-                               l.moderation_status
+                               l.moderation_status, l.grading_company, l.grading_grade, l.grading_label, l.grading_cert_number,
+                               cv.language, case when cv.language='EN' then cv.id else cv.english_variant_id end
                           from listings l
                           join card_variants cv on cv.id = l.card_variant_id
                           join cards c on c.id = cv.card_id
@@ -98,8 +110,10 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                     String.valueOf(row[3]),
                     ((Number) row[4]).longValue(),
                     ((Number) row[5]).longValue(),
-                    String.valueOf(row[7]),
-                    row[8] == null ? null : String.valueOf(row[8])
+                    row[7] == null ? null : String.valueOf(row[7]),
+                    row[8] == null ? null : String.valueOf(row[8]),
+                    row[10] == null ? null : new com.kant.cardhub.listing.domain.Grading((String) row[10], (String) row[11], (String) row[12], (String) row[13]),
+                    (String) row[14], (UUID) row[15]
             ));
         }
         if (byId.size() != listingIds.size()) {
@@ -158,6 +172,16 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
         if (updated != listingIds.size()) {
             throw new IllegalStateException("Listing reservation ownership changed before payment finalization");
         }
+        var order = entityManager.find(com.kant.cardhub.order.domain.Order.class, orderId);
+        order.getItems().forEach(item -> offers.closeSold(item.getListingId(), item.getSourceOfferId(), clock.instant()));
+    }
+
+    @Override
+    public void hideSold(List<UUID> listingIds) {
+        entityManager.createNativeQuery("""
+                update listings set status='HIDDEN', version=version+1, updated_at=current_timestamp
+                where id in (:listingIds) and status='SOLD'
+                """).setParameter("listingIds", listingIds).executeUpdate();
     }
 
     @Override

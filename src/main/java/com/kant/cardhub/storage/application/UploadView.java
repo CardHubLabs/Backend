@@ -14,7 +14,11 @@ public final class UploadView {
             Instant expiresAt
     ) {}
 
-    public record Completed(UUID uploadSessionId, String storageKey, String publicUrl) {}
+    public record Completed(UUID uploadSessionId, String storageKey, String publicUrl, String thumbnailUrl) {
+        public Completed(UUID id,String key,String url){this(id,key,url,url);}
+    }
 
-    public record Attachment(UUID uploadSessionId, String storageKey, String publicUrl) {}
+    public record Attachment(UUID uploadSessionId, String storageKey, String publicUrl,String thumbnailStorageKey) {
+        public Attachment(UUID id,String key,String url){this(id,key,url,null);}
+    }
 }

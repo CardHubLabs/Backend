@@ -40,28 +40,9 @@ public class MarketApplicationService {
     @Transactional
     public MarketPriceStat refresh(UUID variantId) {
         Instant now = clock.instant();
-        MarketPriceStatRepository.MarketAggregate aggregate = statRepository.aggregate(
-                variantId,
-                now.minus(Duration.ofDays(7)),
-                now.minus(Duration.ofDays(30)),
-                now.minus(Duration.ofDays(90))
-        );
-        Long lowest = statRepository.findActiveLowestPrice(variantId);
-
-        MarketPriceStat stat = statRepository.findById(variantId)
-                .orElseGet(() -> MarketPriceStat.create(variantId));
-        stat.refresh(
-                aggregate.getRecentPrice(),
-                aggregate.getAverage7d(),
-                aggregate.getMedian7d(),
-                aggregate.getAverage30d(),
-                aggregate.getMedian30d(),
-                aggregate.getAverage90d(),
-                aggregate.getMedian90d(),
-                lowest,
-                aggregate.getVolume30d(),
-                now
-        );
+        // Legacy cache retains volume only. Comparable prices are computed by MarketSegments.
+        MarketPriceStat stat = statRepository.findById(variantId).orElseGet(() -> MarketPriceStat.create(variantId));
+        stat.refresh(null,null,null,null,null,null,null,null,tradeRepository.countSince(variantId, now.minus(Duration.ofDays(30))),now);
         return statRepository.save(stat);
     }
 
@@ -71,6 +52,11 @@ public class MarketApplicationService {
             throw new BusinessException(ErrorCode.CATALOG_NOT_FOUND);
         }
         return statRepository.findById(variantId).orElseGet(() -> MarketPriceStat.create(variantId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Trade> recentTrades(UUID variantId,int limit,String condition,String company,String grade,String label) {
+        return tradeRepository.recentMatching(variantId,condition,company,grade,label,PageRequest.of(0,Math.clamp(limit,1,100)));
     }
 
     @Transactional(readOnly = true)

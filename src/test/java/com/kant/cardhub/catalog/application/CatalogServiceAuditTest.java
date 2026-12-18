@@ -46,6 +46,7 @@ class CatalogServiceAuditTest {
     @Mock private CardSetRepository setRepository;
     @Mock private CardRepository cardRepository;
     @Mock private CardVariantRepository variantRepository;
+    @Mock private CatalogPacks catalogPacks;
 
     private CatalogService service;
     private Logger auditLogger;
@@ -58,7 +59,8 @@ class CatalogServiceAuditTest {
                 setRepository,
                 cardRepository,
                 variantRepository,
-                Clock.fixed(NOW, ZoneOffset.UTC)
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                catalogPacks
         );
         auditLogger = (Logger) LoggerFactory.getLogger("CARDHUB_ADMIN_AUDIT");
         auditAppender = new ListAppender<>();
@@ -99,6 +101,7 @@ class CatalogServiceAuditTest {
         when(gameRepository.findById(existingGame.getId())).thenReturn(Optional.of(existingGame));
         when(setRepository.findById(existingSet.getId())).thenReturn(Optional.of(existingSet));
         when(cardRepository.findById(existingCard.getId())).thenReturn(Optional.of(existingCard));
+        when(variantRepository.lockPrinting(existingVariant.getId())).thenReturn(Optional.of(existingVariant));
         when(variantRepository.findById(existingVariant.getId())).thenReturn(Optional.of(existingVariant));
 
         CatalogView.Game createdGame = service.createGame(

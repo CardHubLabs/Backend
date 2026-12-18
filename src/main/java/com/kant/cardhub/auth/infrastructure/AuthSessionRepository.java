@@ -19,6 +19,10 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
     Optional<AuthSession> findByRefreshTokenHashForUpdate(@Param("hash") String hash);
 
     @Modifying
+    @Query("update AuthSession s set s.ipHash=null, s.userAgent=null where s.user.id=:userId")
+    int clearMetadata(@Param("userId") UUID userId);
+
+    @Modifying
     @Query("""
             update AuthSession session
                set session.revokedAt = :now

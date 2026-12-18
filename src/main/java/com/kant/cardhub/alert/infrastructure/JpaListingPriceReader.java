@@ -20,7 +20,7 @@ public class JpaListingPriceReader implements ListingPriceReader {
     public OptionalLong currentActivePrice(UUID listingId) {
         Object value = entityManager.createNativeQuery("""
                         SELECT price
-                          FROM listings
+                          FROM available_listings
                          WHERE id = :listingId
                            AND status = 'ACTIVE'
                            AND moderation_status = 'CLEAR'
@@ -34,14 +34,22 @@ public class JpaListingPriceReader implements ListingPriceReader {
 
     @Override
     public OptionalLong currentActiveLowestPrice(UUID cardVariantId) {
+        return currentActiveLowestPrice(cardVariantId, "*");
+    }
+
+    @Override
+    public OptionalLong currentActiveLowestPrice(UUID cardVariantId, String segment) {
         Object value = entityManager.createNativeQuery("""
                         SELECT MIN(price)
-                          FROM listings
+                          FROM available_listings
                          WHERE card_variant_id = :cardVariantId
+                           AND (:segment = '*' OR :segment = coalesce(card_condition,
+                                concat(grading_company,':',grading_grade,':',grading_label)))
                            AND status = 'ACTIVE'
                            AND moderation_status = 'CLEAR'
                         """)
                 .setParameter("cardVariantId", cardVariantId)
+                .setParameter("segment", segment)
                 .getSingleResult();
         return value == null ? OptionalLong.empty() : OptionalLong.of(((Number) value).longValue());
     }
@@ -50,7 +58,7 @@ public class JpaListingPriceReader implements ListingPriceReader {
     public java.util.Optional<UUID> activeListingVariant(UUID listingId) {
         Object value = entityManager.createNativeQuery("""
                         SELECT card_variant_id
-                          FROM listings
+                          FROM available_listings
                          WHERE id = :listingId
                            AND status = 'ACTIVE'
                            AND moderation_status = 'CLEAR'

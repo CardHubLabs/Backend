@@ -63,6 +63,10 @@ public class Review {
             throw new IllegalArgumentException("Rating must be between 1 and 5");
         }
         List<String> safeTags = tags == null ? List.of() : tags.stream().distinct().toList();
+        if (safeTags.containsAll(List.of("AS_DESCRIBED", "WORSE_THAN_DESCRIBED"))
+                || safeTags.containsAll(List.of("FAST_SHIP", "LATE_SHIP"))) {
+            throw new IllegalArgumentException("서로 반대되는 후기 항목을 함께 선택할 수 없습니다.");
+        }
         if (safeTags.size() > 10 || safeTags.stream().anyMatch(tag -> !TAG.matcher(tag).matches())) {
             throw new IllegalArgumentException("Review tags are invalid");
         }

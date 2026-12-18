@@ -27,7 +27,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       probes:
@@ -79,6 +79,14 @@ cardhub:
     api-key: "${SWEETTRACKER_API_KEY:}"
     connect-timeout: "${SWEETTRACKER_CONNECT_TIMEOUT:3s}"
     read-timeout: "${SWEETTRACKER_READ_TIMEOUT:7s}"
+  fee-waived: "${CARDHUB_FEE_WAIVED:true}"
+  unfinished-signup-cleanup: "${CARDHUB_UNFINISHED_SIGNUP_CLEANUP:false}"
+  reconciliation:
+    enabled: "${CARDHUB_RECONCILIATION_ENABLED:false}"
+  tcggraph:
+    enabled: "${TCGGRAPH_ENABLED:false}"
+    key: "${TCGGRAPH_API_KEY:}"
+    delay-ms: "${TCGGRAPH_DELAY_MS:30000}"
   worker:
     enabled: "${CARDHUB_WORKER_ENABLED:false}"
     batch-size: "${CARDHUB_WORKER_BATCH_SIZE:20}"

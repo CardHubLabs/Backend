@@ -1,10 +1,14 @@
 # CardHub Backend
 
+[출시 준비 백엔드 변경 내역](docs/backend-release-implementation.md) · [프론트 개발 인수인계](docs/frontend-integration-guide.md)
+
+[이전 백엔드 변경 내역과 신규 API 21개](docs/backend-changes-2027-02.md) · [2027년 2월 정식 출시 준비 현황과 검증 절차](docs/release-2027-02.md)
+
 > 트레이딩 카드의 탐색부터 거래 완료까지 연결하는 카드 거래 플랫폼 백엔드
 
 CardHub는 포켓몬·원피스 등 트레이딩 카드의 종류와 상태를 기준으로 매물을 찾고, 가격 제안부터 주문·결제·배송·구매확정까지 진행할 수 있도록 설계한 서비스입니다. 이 저장소의 백엔드는 거래 과정에서 발생할 수 있는 **동시 주문, 결제 응답 유실, 배송 상태 변경**을 고려한 REST API와 비동기 작업을 제공합니다.
 
-**프로젝트 상태:** MVP 기능 코드 구현 단계입니다. 아래 설명은 [`feat/google-oauth-integration` 브랜치](https://github.com/CardHubLabs/Backend/tree/feat/google-oauth-integration)를 기준으로 합니다. 기본 브랜치에는 초기 프로젝트 골격이 있으며, 실제 서비스 연동과 출시 전 검증은 진행이 필요합니다.
+`release/2027-02`에서 판매자 인증, 가격 제안, 주문·환불, 분쟁과 수동 정산을 연결했습니다. 운영 환경은 신규 주문과 최초 결제 승인을 기본으로 차단합니다. PG 계약과 수동 정산 허용 여부, 실제 거래 검증 결과를 확인한 뒤 별도로 오픈을 결정합니다.
 
 ## 주요 기능
 
@@ -14,7 +18,9 @@ CardHub는 포켓몬·원피스 등 트레이딩 카드의 종류와 상태를 �
 | 카드·매물 | 게임·세트·카드·Variant 카탈로그, 다국어 검색, 이미지 업로드, 매물 등록·검색·관리 |
 | 거래 | 장바구니, 가격 제안과 역제안, 단일 주문 및 동일 판매자의 묶음 주문 |
 | 결제·배송 | 결제 승인·환불, 배송 추적, 구매확정 및 항목별 거래 기록 |
-| 탐색·알림 | 카드 Variant 관심 등록, 가격 하락 알림, 인앱 알림, 거래 기반 시세 집계 |
+| 탐색·알림 | 판본별 관심 등록, 상태별 가격 알림, 인앱 알림, 국내 실거래와 외부 참고가, PSA 10 |
+| 자산·도감 | 구매확정과 전액 환불에 따른 보유량, 원가, 평가액과 손익 |
+| 판매자·운영 | 상점 휴무, 심사 이력, 반품·증빙, 정산 담당 지정, 일별 PG 대사 |
 | 운영 | 매물 차단, 사용자 관리, 결제 복구, 배송 수동 처리, 관리자 감사 로그 |
 
 ## 거래 흐름
@@ -107,6 +113,9 @@ docker compose up --build
 
 API prefix는 `/api/v1`입니다. 주요 경로는 `/auth`, `/users/me`, `/catalog`, `/listings`, `/cart`, `/offers`, `/orders`, `/payments`, `/shipments`, `/market`, `/reviews`, `/favorites`, `/price-alerts`, `/notifications`, `/admin`입니다.
 
+- [원피스 영문 카드 동기화 및 운영](docs/one-piece-catalog-sync.md)
+- [포켓몬 영문·일문 카드 동기화 및 운영](docs/tcgdex-catalog-sync.md)
+- [거래용 카탈로그·감정 등급·국내 시세·해외 참고가](docs/marketplace-data.md)
 - [개발 현황과 검증 결과](https://github.com/CardHubLabs/Backend/blob/feat/google-oauth-integration/docs/development-status-2026-09-02.md)
 - [Google OAuth 인증 흐름과 로컬 설정](https://github.com/CardHubLabs/Backend/blob/feat/google-oauth-integration/docs/google-oauth-integration.md)
 - [카카오 OAuth 연동과 로컬 검증](docs/kakao-oauth-integration.md)

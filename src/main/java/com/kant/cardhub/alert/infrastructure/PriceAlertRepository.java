@@ -18,7 +18,7 @@ public interface PriceAlertRepository extends JpaRepository<PriceAlert, UUID> {
 
     boolean existsByUserIdAndListingIdAndActiveTrue(UUID userId, UUID listingId);
 
-    boolean existsByUserIdAndCardVariantIdAndActiveTrue(UUID userId, UUID cardVariantId);
+    boolean existsByUserIdAndCardVariantIdAndSegmentAndActiveTrue(UUID userId, UUID cardVariantId, String segment);
 
     Optional<PriceAlert> findByIdAndUserId(UUID id, UUID userId);
 

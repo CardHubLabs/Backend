@@ -1,5 +1,6 @@
 package com.kant.cardhub.payment.application;
 
+import com.kant.cardhub.operations.SettlementService;
 import com.kant.cardhub.order.application.OrderApplicationService;
 import com.kant.cardhub.order.application.port.ListingReservationPort;
 import com.kant.cardhub.order.domain.Order;
@@ -24,6 +25,7 @@ import org.springframework.data.domain.PageRequest;
 import java.time.Duration;
 
 @Service
+@lombok.RequiredArgsConstructor
 public class RefundTransactionService {
 
     private final RefundRepository refundRepository;
@@ -33,21 +35,8 @@ public class RefundTransactionService {
     private final ObjectProvider<RefundTradePort> refundTradePort;
     private final Clock clock;
 
-    public RefundTransactionService(
-            RefundRepository refundRepository,
-            PaymentRepository paymentRepository,
-            OrderRepository orderRepository,
-            ListingReservationPort listingReservationPort,
-            ObjectProvider<RefundTradePort> refundTradePort,
-            Clock clock
-    ) {
-        this.refundRepository = refundRepository;
-        this.paymentRepository = paymentRepository;
-        this.orderRepository = orderRepository;
-        this.listingReservationPort = listingReservationPort;
-        this.refundTradePort = refundTradePort;
-        this.clock = clock;
-    }
+    private final SettlementService settlements;
+    private final RefundEvents events;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PreparedRefund prepare(UUID refundId) {
@@ -55,14 +44,14 @@ public class RefundTransactionService {
                 .orElseThrow(() -> new IllegalArgumentException("Refund not found: " + refundId));
         refund.start(clock.instant());
         Payment payment = paymentRepository.findById(refund.getPaymentId()).orElseThrow();
-        return new PreparedRefund(payment.getPaymentKey(), refund.getAmount(), refund.getReason());
+        return new PreparedRefund(payment.getPaymentKey(), payment.getTossOrderId(), refund.getAmount(), refund.getReason(), refund.getAttempt());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public RefundStatus finalizeRefund(UUID refundId, PaymentGateway.PaymentGatewayResult result) {
+    public RefundStatus finalizeRefund(UUID refundId, int attempt, PaymentGateway.PaymentGatewayResult result) {
         Refund refund = refundRepository.findByIdForUpdate(refundId)
                 .orElseThrow(() -> new IllegalArgumentException("Refund not found: " + refundId));
-        if (refund.getStatus() == RefundStatus.APPROVED || refund.getStatus() == RefundStatus.FAILED) {
+        if (refund.getAttempt() != attempt || refund.getStatus() != RefundStatus.PROCESSING) {
             return refund.getStatus();
         }
         Instant now = clock.instant();
@@ -71,7 +60,13 @@ public class RefundTransactionService {
                 Order order = orderRepository.findByIdForUpdate(refund.getOrderId()).orElseThrow();
                 refund.approve(result.providerCode(), now);
                 order.markRefunded(now);
-                listingReservationPort.reactivateSold(OrderApplicationService.listingIds(order));
+                if ("BUYER".equals(order.getRefundActor())) {
+                    listingReservationPort.reactivateSold(OrderApplicationService.listingIds(order));
+                } else {
+                    listingReservationPort.hideSold(OrderApplicationService.listingIds(order));
+                }
+                settlements.reverse(order.getId());
+                events.publish(order, refund);
                 RefundTradePort tradePort = refundTradePort.getIfAvailable();
                 if (tradePort != null) {
                     tradePort.excludeOrder(order.getId(), "REFUNDED", now);
@@ -81,6 +76,7 @@ public class RefundTransactionService {
                 Order order = orderRepository.findByIdForUpdate(refund.getOrderId()).orElseThrow();
                 refund.fail(result.providerCode(), now);
                 order.rejectRefund(now);
+                events.publish(order, refund);
             }
             case UNKNOWN -> refund.unknown(result.providerCode(), now);
         }
@@ -96,6 +92,6 @@ public class RefundTransactionService {
                 PageRequest.of(0, limit));
     }
 
-    public record PreparedRefund(String paymentKey, long amount, String reason) {
+    public record PreparedRefund(String paymentKey, String orderId, long amount, String reason, int attempt) {
     }
 }

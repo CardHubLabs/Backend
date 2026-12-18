@@ -33,6 +33,21 @@ public class Refund {
     @Column(nullable = false, length = 500)
     private String reason;
 
+    private int attempt = 1;
+
+    @Column(name = "decision_reason", length = 500)
+    private String decisionReason;
+
+    public int getAttempt() { return attempt; }
+    public String getDecisionReason() { return decisionReason; }
+
+    public void reject(String reason, Instant now) {
+        if (status != RefundStatus.REQUESTED) throw new IllegalStateException("이미 처리 중인 환불입니다.");
+        status = RefundStatus.FAILED;
+        decisionReason = reason;
+        updatedAt = now;
+    }
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
     private RefundStatus status;
@@ -90,6 +105,8 @@ public class Refund {
         this.reason = reason;
         this.status = RefundStatus.REQUESTED;
         this.providerCode = null;
+        this.decisionReason = null;
+        this.attempt++;
         this.updatedAt = now;
     }
 

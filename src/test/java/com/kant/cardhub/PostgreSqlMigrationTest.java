@@ -14,6 +14,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.containers.wait.strategy.WaitAllStrategy;
 
 import java.util.Set;
 import java.util.UUID;
@@ -37,7 +39,9 @@ class PostgreSqlMigrationTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
             .withDatabaseName("cardhub")
             .withUsername("cardhub")
-            .withPassword("cardhub");
+            .withPassword("cardhub")
+            .waitingFor(new WaitAllStrategy().withStrategy(Wait.forListeningPort())
+                    .withStrategy(Wait.forLogMessage(".*database system is ready to accept connections.*\\s", 2)));
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -68,8 +72,8 @@ class PostgreSqlMigrationTest {
                 Integer.class
         );
 
-        assertThat(migrations).isGreaterThanOrEqualTo(23);
-        assertThat(latestVersion).isEqualTo(23);
+        assertThat(migrations).isGreaterThanOrEqualTo(31);
+        assertThat(latestVersion).isEqualTo(31);
         assertThat(tables).isGreaterThan(12);
         Set<String> criticalTables = Set.copyOf(jdbcTemplate.queryForList("""
                 select table_name
@@ -89,6 +93,21 @@ class PostgreSqlMigrationTest {
     }
 
     @Test
+    void upgradesExistingCatalogImageSizesWithoutChangingVariantIds() {
+        String schema = "marketplace_image_upgrade";
+        migrateSchema(schema, "25");
+        JdbcTemplate legacy = upgradeJdbc(schema);
+        UUID variant = UUID.fromString("40000000-0000-0000-0000-000000000001");
+        legacy.update("UPDATE card_variants SET image_url=? WHERE id=?",
+                "https://assets.tcgdex.net/en/swsh/swsh3/136/high.png", variant);
+        UUID card = legacy.queryForObject("SELECT card_id FROM card_variants WHERE id=?", UUID.class, variant);
+        migrateSchema(schema, null);
+        assertThat(legacy.queryForObject("SELECT thumbnail_url FROM cards WHERE id=?", String.class, card))
+                .isEqualTo("https://assets.tcgdex.net/en/swsh/swsh3/136/low.webp");
+        assertThat(legacy.queryForObject("SELECT card_id FROM card_variants WHERE id=?", UUID.class, variant)).isEqualTo(card);
+    }
+
+    @Test
     void concurrentBuyersCannotReserveTheSameListing() throws Exception {
         UUID sellerId = UUID.randomUUID();
         UUID firstBuyerId = UUID.randomUUID();
@@ -96,6 +115,7 @@ class PostgreSqlMigrationTest {
         UUID listingId = UUID.randomUUID();
         Instant now = Instant.parse("2026-08-25T00:00:00Z");
         insertUser(sellerId, "seller", now);
+        SellerFixture.verified(jdbcTemplate, sellerId);
         insertUser(firstBuyerId, "buyer-1", now);
         insertUser(secondBuyerId, "buyer-2", now);
         jdbcTemplate.update("""
@@ -146,7 +166,7 @@ class PostgreSqlMigrationTest {
     }
 
     @Test
-    void upgradesRepresentativeV015DataThroughV023() {
+    void upgradesRepresentativeV015DataThroughV027() {
         String schema = "upgrade_test";
         jdbcTemplate.execute("drop schema if exists " + schema + " cascade");
         jdbcTemplate.execute("create schema " + schema);
@@ -223,7 +243,7 @@ class PostgreSqlMigrationTest {
                     "select count(*) from price_alerts where user_id = ? and active", Long.class, buyerId)).isOne();
             assertThat(upgrade.queryForObject(
                     "select max(version::integer) from flyway_schema_history where success", Integer.class))
-                    .isEqualTo(23);
+                    .isEqualTo(31);
         } finally {
             jdbcTemplate.execute("drop schema if exists " + schema + " cascade");
         }

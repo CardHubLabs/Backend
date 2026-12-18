@@ -40,10 +40,22 @@ class TossPaymentGatewayTest {
 
     @Test
     void refundIsApprovedOnlyWhenTheRemainingBalanceIsZero() {
-        PaymentGateway.PaymentGatewayResult result = gateway.classifyCancelResponse(
-                new TossPaymentGateway.TossPaymentResponse("CANCELED", null, 0L));
-
-        assertThat(result.status()).isEqualTo(PaymentGateway.ResultStatus.APPROVED);
+        var request = new PaymentGateway.CancelRequest("key", "order", 1000L, "취소", "idempotency-key");
+        var cancelled = new TossPaymentGateway.TossPaymentResponse(
+                "key", "order", 1000L, "카드", null, "CANCELED", null, 0L);
+        assertThat(gateway.classifyCancelResponse(request, cancelled).status()).isEqualTo(PaymentGateway.ResultStatus.APPROVED);
+        for (String status : java.util.List.of("DONE", "PARTIAL_CANCELED", "ABORTED")) {
+            var incomplete = new TossPaymentGateway.TossPaymentResponse(
+                    "key", "order", 1000L, "카드", null, status, null, 0L);
+            assertThat(gateway.classifyCancelResponse(request, incomplete).status()).isEqualTo(PaymentGateway.ResultStatus.UNKNOWN);
+        }
+        for (var mismatch : java.util.List.of(
+                new TossPaymentGateway.TossPaymentResponse("wrong","order",1000L,null,null,"CANCELED",null,0L),
+                new TossPaymentGateway.TossPaymentResponse("key","other",1000L,null,null,"CANCELED",null,0L),
+                new TossPaymentGateway.TossPaymentResponse("key","order",999L,null,null,"CANCELED",null,0L),
+                new TossPaymentGateway.TossPaymentResponse("key","order",1000L,null,null,"CANCELED",null,1L))) {
+            assertThat(gateway.classifyCancelResponse(request, mismatch).status()).isEqualTo(PaymentGateway.ResultStatus.UNKNOWN);
+        }
     }
 
     @Test

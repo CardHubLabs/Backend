@@ -13,6 +13,13 @@ import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
 
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value="""
+        insert into terms_acceptances(user_id,terms_version,accepted_at) values (:id,:version,:accepted)
+        on conflict do nothing
+        """,nativeQuery=true)
+    void acceptTerms(UUID id, String version, java.time.Instant accepted);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select user from User user where user.id = :userId")
     java.util.Optional<User> findByIdForUpdate(@Param("userId") UUID userId);
@@ -29,10 +36,13 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     java.util.Optional<Boolean> findOnboardingCompletedById(@Param("userId") UUID userId);
 
     @Query(value = """
-            select case when count(*) > 0 then true else false end
-              from orders
+            select exists(select 1 from settlements where seller_id=:userId
+                              and status in ('SCHEDULED','HELD','RECOVERY_REQUIRED'))
+                or exists(select 1 from support_tickets t left join orders o on t.order_id=o.id
+                          where t.status='OPEN' and (t.user_id=:userId or o.seller_id=:userId))
+                or exists(select 1 from orders
              where (buyer_id = :userId or seller_id = :userId)
-               and status in ('PAYMENT_PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'REFUND_REQUESTED')
+               and status in ('PAYMENT_PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'REFUND_REQUESTED'))
             """, nativeQuery = true)
     boolean hasActiveTransactions(@Param("userId") UUID userId);
 }

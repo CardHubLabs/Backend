@@ -49,20 +49,30 @@ public class PriceAlertService {
     @Deprecated(since = "v1", forRemoval = false)
     public PriceAlert create(UUID userId, UUID listingId, Integer requestedThreshold) {
         UUID variantId = listingPriceReader.activeListingVariant(listingId).orElse(listingId);
-        validateCreation(userId, variantId, listingId);
+        validateCreation(userId, variantId, listingId,"*");
         OptionalPrice baseline = resolveBaseline(variantId, listingId);
-        return createInternal(userId, variantId, listingId, baseline.value(), requestedThreshold);
+        return createInternal(userId, variantId, listingId, baseline.value(), requestedThreshold,"*");
     }
 
     @Transactional
     public PriceAlert createForVariant(UUID userId, UUID variantId, Integer requestedThreshold) {
-        validateCreation(userId, variantId, null);
-        long baselinePrice = listingPriceReader.currentActiveLowestPrice(variantId)
+        return createForVariant(userId,variantId,requestedThreshold,"*");
+    }
+
+    private java.util.OptionalLong lowest(UUID id, String segment) {
+        return "*".equals(segment) ? listingPriceReader.currentActiveLowestPrice(id)
+                : listingPriceReader.currentActiveLowestPrice(id,segment);
+    }
+
+    @Transactional
+    public PriceAlert createForVariant(UUID userId, UUID variantId, Integer requestedThreshold, String segment) {
+        validateCreation(userId, variantId, null,segment);
+        long baselinePrice = lowest(variantId,segment)
                 .orElseThrow(() -> new BusinessException(
                         ErrorCode.BUSINESS_RULE_VIOLATION,
                         "활성 매물이 없어 가격 알림 기준가를 계산할 수 없습니다."
                 ));
-        return createInternal(userId, variantId, null, baselinePrice, requestedThreshold);
+        return createInternal(userId, variantId, null, baselinePrice, requestedThreshold,segment);
     }
 
     private PriceAlert createInternal(
@@ -70,7 +80,7 @@ public class PriceAlertService {
             UUID variantId,
             UUID legacyListingId,
             long baselinePrice,
-            Integer requestedThreshold
+            Integer requestedThreshold, String segment
     ) {
         int threshold = requestedThreshold == null
                 ? PriceAlert.DEFAULT_THRESHOLD_PERCENTAGE
@@ -80,17 +90,17 @@ public class PriceAlertService {
             return priceAlertRepository.saveAndFlush(new PriceAlert(
                     UUID.randomUUID(), userId, variantId, legacyListingId,
                     baselinePrice, threshold, Instant.now(clock)
-            ));
+            ).forSegment(segment));
         } catch (DataIntegrityViolationException exception) {
             throw new BusinessException(ErrorCode.PRICE_ALERT_ALREADY_EXISTS);
         }
     }
 
-    private void validateCreation(UUID userId, UUID variantId, UUID legacyListingId) {
+    private void validateCreation(UUID userId, UUID variantId, UUID legacyListingId, String segment) {
         if (!userRowLock.acquire(userId)) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
-        if (priceAlertRepository.existsByUserIdAndCardVariantIdAndActiveTrue(userId, variantId)
+        if (priceAlertRepository.existsByUserIdAndCardVariantIdAndSegmentAndActiveTrue(userId, variantId, segment)
                 || (legacyListingId != null
                 && priceAlertRepository.existsByUserIdAndListingIdAndActiveTrue(userId, legacyListingId))) {
             throw new BusinessException(ErrorCode.PRICE_ALERT_ALREADY_EXISTS);
@@ -148,16 +158,15 @@ public class PriceAlertService {
     /** Recalculates the active lowest price and evaluates every alert for the card variant. */
     @Transactional
     public int evaluateVariant(UUID cardVariantId) {
-        java.util.OptionalLong lowestPrice = listingPriceReader.currentActiveLowestPrice(cardVariantId);
-        if (lowestPrice.isEmpty()) {
-            return 0;
-        }
-        long currentPrice = lowestPrice.getAsLong();
+        var prices = new java.util.HashMap<String, java.util.OptionalLong>();
         List<PriceAlert> alerts = priceAlertRepository
                 .findAllByCardVariantIdAndActiveTrueOrderByCreatedAtAsc(cardVariantId);
         Instant now = Instant.now(clock);
         int fired = 0;
         for (PriceAlert alert : alerts) {
+            var price = prices.computeIfAbsent(alert.getSegment(), key -> lowest(cardVariantId,key));
+            if (price.isEmpty()) continue;
+            long currentPrice = price.getAsLong();
             if (!alert.shouldTrigger(currentPrice)) {
                 continue;
             }

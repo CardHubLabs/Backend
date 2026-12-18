@@ -115,6 +115,11 @@ class AuthSessionServiceTest {
         assertThat(previousSession.revoked()).isTrue();
         verify(repository).findByRefreshTokenHashForUpdate(TokenHash.sha256(rotated.refreshToken()));
 
+        assertThatThrownBy(() -> service.reissue(previousToken, "old-agent", "127.0.0.1"))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.errorCode()).isEqualTo(ErrorCode.CONFLICT));
+        org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).revokeAllActiveByUserId(user.getId(), now);
+
         assertThatThrownBy(() -> service.reissue(previousToken, "attacker-agent", "10.0.0.2"))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.errorCode()).isEqualTo(ErrorCode.REFRESH_TOKEN_REUSED));

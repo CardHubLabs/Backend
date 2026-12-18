@@ -1,5 +1,6 @@
 package com.kant.cardhub.order.application;
 
+import com.kant.cardhub.operations.SettlementService;
 import com.kant.cardhub.order.application.port.CommerceEvent;
 import com.kant.cardhub.order.application.port.CommerceEventType;
 import com.kant.cardhub.order.application.port.TradeCreationPort;
@@ -19,18 +20,21 @@ public class OrderConfirmationService {
     private final OrderRepository orderRepository;
     private final TradeCreationPort tradeCreationPort;
     private final CommerceEventPublisher eventPublisher;
+    private final SettlementService settlements;
     private final Clock clock;
 
     public OrderConfirmationService(
             OrderRepository orderRepository,
             TradeCreationPort tradeCreationPort,
             CommerceEventPublisher eventPublisher,
+            SettlementService settlements,
             Clock clock
     ) {
         this.orderRepository = orderRepository;
         this.tradeCreationPort = tradeCreationPort;
         this.eventPublisher = eventPublisher;
         this.clock = clock;
+        this.settlements = settlements;
     }
 
     @Transactional
@@ -50,11 +54,12 @@ public class OrderConfirmationService {
     }
 
     private List<UUID> createTradesAndEvents(Order order, Instant now) {
+        settlements.schedule(order);
         TradeCreationPort.ConfirmedOrder confirmed = new TradeCreationPort.ConfirmedOrder(
                 order.getId(), order.getBuyerId(), order.getSellerId(),
                 order.getItems().stream()
                         .map(item -> new TradeCreationPort.ConfirmedItem(
-                                item.getId(), item.getListingId(), item.getCardVariantId(), item.getUnitPrice()))
+                                item.getId(), item.getListingId(), item.getCardVariantId(), item.getUnitPrice(), item.getCardConditionSnapshot(), item.getGrading()))
                         .toList());
         List<UUID> tradeIds = tradeCreationPort.createTrades(confirmed, now);
         eventPublisher.publish(CommerceEvent.orderEvent(

@@ -5,14 +5,18 @@ import com.kant.cardhub.auth.application.AuthTokens;
 import com.kant.cardhub.common.api.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -20,13 +24,27 @@ public class AuthController {
 
     private final AuthSessionService authSessionService;
     private final AuthCookieService authCookieService;
+    private final ObjectProvider<ClientRegistrationRepository> registrations;
 
     public AuthController(
             AuthSessionService authSessionService,
-            AuthCookieService authCookieService
+            AuthCookieService authCookieService,
+            ObjectProvider<ClientRegistrationRepository> registrations
     ) {
         this.authSessionService = authSessionService;
         this.authCookieService = authCookieService;
+        this.registrations = registrations;
+    }
+
+    @GetMapping("/providers")
+    ApiResponse<List<String>> providers() {
+        ClientRegistrationRepository repository = registrations.getIfAvailable();
+        if (repository == null) {
+            return ApiResponse.success(List.of());
+        }
+        return ApiResponse.success(Stream.of("kakao", "naver", "google")
+                .filter(id -> repository.findByRegistrationId(id) != null)
+                .toList());
     }
 
     @GetMapping("/csrf")

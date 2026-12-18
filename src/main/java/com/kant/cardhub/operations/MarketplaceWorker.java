@@ -1,0 +1,61 @@
+package com.kant.cardhub.operations;
+
+import com.kant.cardhub.notification.application.NotificationCommand;
+import com.kant.cardhub.notification.application.NotificationService;
+import com.kant.cardhub.notification.domain.NotificationType;
+import com.kant.cardhub.user.application.UserService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+@Component
+@RequiredArgsConstructor
+@ConditionalOnProperty(name="cardhub.worker.enabled", havingValue="true")
+public class MarketplaceWorker {
+    private final JdbcTemplate db;
+    private final NotificationService notifications;
+    private final UserService users;
+
+    @Scheduled(fixedDelayString="PT15M")
+    @Transactional
+    public void notifyOverdue() {
+        var rows = db.queryForList("""
+            select id,seller_id,buyer_id from orders o where o.status='PAID' and ship_by<current_timestamp
+                and not dispute_open and not exists(select 1 from notifications where dedupe_key='late:seller:'||o.id)
+            order by ship_by limit 100 for update skip locked
+            """);
+        for (var row : rows) {
+            UUID id = (UUID)row.get("id");
+            notifications.send(new NotificationCommand((UUID)row.get("seller_id"),NotificationType.SHIPMENT_OVERDUE,
+                    "발송 기한이 지났습니다.","발송 정보를 입력하거나 판매를 취소해 주세요.","ORDER",id,"late:seller:"+id));
+            notifications.send(new NotificationCommand((UUID)row.get("buyer_id"),NotificationType.SHIPMENT_OVERDUE,
+                    "주문 발송이 늦어지고 있습니다.","주문 내역에서 환불을 요청하거나 고객센터에 문의해 주세요.",
+                    "ORDER",id,"late:buyer:"+id));
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${cardhub.unfinished-signup-cleanup:false}")
+    private boolean cleanupEnabled;
+
+    @Scheduled(fixedDelayString="PT24H")
+    @Transactional
+    public void cleanupSignups() {
+        if (!cleanupEnabled) return;
+        var ids = db.queryForList("""
+            select id from users u where role='USER' and status='ACTIVE' and birth_date is null and terms_agreed_at is null
+            and updated_at < current_timestamp - interval '7 days'
+            and not exists(select 1 from auth_sessions s where s.user_id=u.id and s.expires_at>current_timestamp and s.revoked_at is null)
+            and not exists(select 1 from orders o where o.seller_id=u.id or o.buyer_id=u.id)
+            and not exists(select 1 from listings l where l.seller_id=u.id)
+            and not exists(select 1 from seller_profiles p where p.user_id=u.id)
+            and not exists(select 1 from support_tickets t where t.user_id=u.id)
+            order by updated_at limit 50 for update skip locked
+            """,UUID.class);
+        ids.forEach(users::withdraw);
+    }
+}

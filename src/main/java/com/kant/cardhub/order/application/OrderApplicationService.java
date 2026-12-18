@@ -1,5 +1,6 @@
 package com.kant.cardhub.order.application;
 
+import com.kant.cardhub.operations.SellerService;
 import com.kant.cardhub.common.security.SensitiveDataCipher;
 import com.kant.cardhub.order.application.port.AcceptedOfferPort;
 import com.kant.cardhub.order.application.port.ListingReservationPort;
@@ -30,7 +31,11 @@ public class OrderApplicationService {
     private final PurchasedCartCleanupPort purchasedCartCleanupPort;
     private final ShippingAddressCodec shippingAddressCodec;
     private final OrderDeliveryProjectionPort orderDeliveryProjectionPort;
+    private final SellerService sellers;
+    private final com.kant.cardhub.operations.CheckoutPolicy checkout;
     private final Clock clock;
+    @org.springframework.beans.factory.annotation.Value("${cardhub.fee-waived:true}")
+    private boolean feeWaived;
 
     public OrderApplicationService(
             OrderRepository orderRepository,
@@ -40,6 +45,8 @@ public class OrderApplicationService {
             PurchasedCartCleanupPort purchasedCartCleanupPort,
             ShippingAddressCodec shippingAddressCodec,
             OrderDeliveryProjectionPort orderDeliveryProjectionPort,
+            com.kant.cardhub.operations.CheckoutPolicy checkout,
+            SellerService sellers,
             Clock clock
     ) {
         this.orderRepository = orderRepository;
@@ -50,6 +57,8 @@ public class OrderApplicationService {
         this.shippingAddressCodec = shippingAddressCodec;
         this.orderDeliveryProjectionPort = orderDeliveryProjectionPort;
         this.clock = clock;
+        this.sellers = sellers;
+        this.checkout = checkout;
     }
 
     @Transactional
@@ -98,9 +107,11 @@ public class OrderApplicationService {
             short shippingAddressSchemaVersion,
             UUID acceptedOfferId
     ) {
+        checkout.requireOpen();
         List<UUID> listingIds = normalizeListingIds(requestedListingIds);
         List<ListingSnapshot> listings = listingReservationPort.lockAvailable(buyerId, listingIds);
         UUID sellerId = listings.getFirst().sellerId();
+        sellers.requireReady(sellerId);
         if (listings.stream().anyMatch(listing -> !sellerId.equals(listing.sellerId()))) {
             throw new IllegalArgumentException("A grouped order may contain listings from only one seller");
         }
@@ -108,19 +119,21 @@ public class OrderApplicationService {
         Instant now = clock.instant();
         Long acceptedPrice = acceptedOfferId == null
                 ? null
-                : acceptedOfferPort.consume(acceptedOfferId, buyerId, listings.getFirst().id());
+                : acceptedOfferPort.quote(acceptedOfferId, buyerId, listings.getFirst().id());
         List<OrderItemDraft> drafts = listings.stream()
                 .map(listing -> new OrderItemDraft(
                         listing.id(), listing.cardVariantId(), listing.title(),
-                        acceptedPrice == null ? listing.price() : acceptedPrice,
+                        acceptedPrice == null ? listing.price() : Math.min(listing.price(), acceptedPrice),
                         listing.shippingFee(),
                         acceptedOfferId,
                         listing.cardCondition(),
-                        listing.primaryImageStorageKey()))
+                        listing.primaryImageStorageKey(), listing.grading(), listing.language(), listing.englishVariantId()))
                 .toList();
         Order order = Order.create(
                 buyerId, sellerId, drafts, address.ciphertext(), address.keyVersion(),
                 shippingAddressSchemaVersion, now);
+        if (acceptedOfferId != null) order.getItems().getFirst().snapshotListPrice(listings.getFirst().price());
+        order.snapshotFee(feeWaived ? 0 : 500);
         orderRepository.saveAndFlush(order);
         listingReservationPort.reserveAll(listingIds, order.getId(), order.getReservationExpiresAt());
         purchasedCartCleanupPort.removePurchasedListings(buyerId, listingIds);
@@ -142,8 +155,10 @@ public class OrderApplicationService {
         Order order = getForParticipant(actorId, orderId);
         boolean buyer = order.getBuyerId().equals(actorId);
         boolean sellerAfterPayment = order.getSellerId().equals(actorId)
-                && order.getStatus() != com.kant.cardhub.order.domain.OrderStatus.PAYMENT_PENDING
-                && order.getStatus() != com.kant.cardhub.order.domain.OrderStatus.CANCELLED;
+                && switch (order.getStatus()) {
+                    case PAID, SHIPPED, DELIVERED -> true;
+                    default -> false;
+                };
         String legacyShippingAddress = null;
         ShippingAddressSnapshot shippingAddress = null;
         if (buyer || sellerAfterPayment) {

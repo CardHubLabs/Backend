@@ -15,18 +15,28 @@ public interface TradeRepository extends JpaRepository<Trade, UUID> {
     List<Trade> findByOrderId(UUID orderId);
     Optional<Trade> findByOrderItemId(UUID orderItemId);
 
-    @Query("select t from Trade t where t.cardVariantId = :variantId and t.excluded = false order by t.occurredAt desc")
+    @Query(value="select * from public_trades where card_variant_id=:variantId order by occurred_at desc, id desc", nativeQuery=true)
     List<Trade> findRecent(@Param("variantId") UUID variantId, Pageable pageable);
 
-    @Query("select avg(t.price) from Trade t where t.cardVariantId = :variantId and t.excluded = false and t.occurredAt >= :since")
+    @Query(value="""
+            select * from public_trades where card_variant_id=:variantId
+              and card_condition is not distinct from :condition
+              and grading_company is not distinct from :company
+              and grading_grade is not distinct from :grade
+              and grading_label is not distinct from :label
+            order by occurred_at desc,id desc
+            """,nativeQuery=true)
+    List<Trade> recentMatching(UUID variantId, String condition, String company, String grade, String label, Pageable pageable);
+
+    @Query(value="select avg(price) from public_trades where card_variant_id=:variantId and occurred_at>=:since", nativeQuery=true)
     Double averageSince(@Param("variantId") UUID variantId, @Param("since") Instant since);
 
-    @Query("select count(t) from Trade t where t.cardVariantId = :variantId and t.excluded = false and t.occurredAt >= :since")
+    @Query(value="select count(*) from public_trades where card_variant_id=:variantId and occurred_at>=:since", nativeQuery=true)
     long countSince(@Param("variantId") UUID variantId, @Param("since") Instant since);
 
     @Query(value = """
             select percentile_cont(0.5) within group (order by price)
-              from trades
+              from public_trades
              where card_variant_id = :variantId
                and excluded = false
                and occurred_at >= :since

@@ -58,6 +58,7 @@ public class AdminService {
     private final ShipmentAutoConfirmationService shipmentAutoConfirmationService;
     private final ShipmentTrackingService shipmentTrackingService;
     private final Clock clock;
+    private final com.kant.cardhub.operations.MarketAudit records;
 
     public AdminService(
             UserRepository userRepository,
@@ -74,6 +75,7 @@ public class AdminService {
             MarketplaceAccountLifecyclePort marketplaceLifecycle,
             ShipmentAutoConfirmationService shipmentAutoConfirmationService,
             ShipmentTrackingService shipmentTrackingService,
+            com.kant.cardhub.operations.MarketAudit records,
             Clock clock
     ) {
         this.userRepository = userRepository;
@@ -90,6 +92,7 @@ public class AdminService {
         this.marketplaceLifecycle = marketplaceLifecycle;
         this.shipmentAutoConfirmationService = shipmentAutoConfirmationService;
         this.shipmentTrackingService = shipmentTrackingService;
+        this.records = records;
         this.clock = clock;
     }
 
@@ -126,6 +129,7 @@ public class AdminService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
         listing.block(adminId, reason, Instant.now(clock));
         cartItemRepository.deleteAllByListingId(listingId);
+        records.record(adminId, "LISTING_BLOCK", listingId, reason);
         int expiredOffers = offerService.expireForBlockedListing(listingId, adminId);
         audit.info(
                 "actorId={} action=LISTING_BLOCK targetId={} expiredOffers={}",
@@ -145,13 +149,21 @@ public class AdminService {
         if (!refundRepository.existsById(refundId)) {
             throw new BusinessException(ErrorCode.REFUND_NOT_FOUND);
         }
+        var refund = refundRepository.findById(refundId).orElseThrow();
+        var order = orderRepository.findById(refund.getOrderId()).orElseThrow();
+        if (order.getBuyerId().equals(adminId) || order.getSellerId().equals(adminId))
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        records.record(adminId, "REFUND_APPROVE_REQUEST", refundId, null);
         RefundStatus status = refundProcessingService.approve(refundId);
+        records.record(adminId, "REFUND_APPROVE_RESULT", refundId, status.name());
         audit.info("actorId={} action=REFUND_APPROVE targetId={} result={}", adminId, refundId, status);
         return status;
     }
 
     @Transactional
     public void releaseAutoConfirmHold(UUID adminId, UUID orderId) {
+        orderRepository.findByIdForUpdate(orderId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        records.requireClear(orderId);
         shipmentAutoConfirmationService.releaseHold(orderId);
         log(adminId, "AUTO_CONFIRM_HOLD_RELEASE", orderId);
     }
@@ -167,12 +179,15 @@ public class AdminService {
         Trade trade = findTrade(tradeId);
         trade.exclude(reason, Instant.now(clock));
         marketApplicationService.refresh(trade.getCardVariantId());
-        log(adminId, "TRADE_EXCLUDE", tradeId);
+        records.record(adminId, "TRADE_EXCLUDE", tradeId, reason);
     }
 
     @Transactional
     public void restoreTrade(UUID adminId, UUID tradeId) {
         Trade trade = findTrade(tradeId);
+        var order = orderRepository.findByIdForUpdate(trade.getOrderId()).orElseThrow();
+        if (order.getStatus() != com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)
+            throw new BusinessException(ErrorCode.CONFLICT);
         trade.restore();
         marketApplicationService.refresh(trade.getCardVariantId());
         log(adminId, "TRADE_RESTORE", tradeId);
@@ -218,6 +233,7 @@ public class AdminService {
                         10
                 )
                 .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT, "이미 같은 결제 복구 작업이 등록됐습니다."));
+        records.record(adminId, "PAYMENT_RECONCILE_ENQUEUE", paymentId, jobId.toString());
         audit.info("actorId={} action=PAYMENT_RECONCILE_ENQUEUE targetId={} jobId={}", adminId, paymentId, jobId);
         return jobId;
     }
@@ -255,6 +271,7 @@ public class AdminService {
     }
 
     private void log(UUID adminId, String action, UUID targetId) {
+        records.record(adminId, action, targetId, null);
         audit.info("actorId={} action={} targetId={}", adminId, action, targetId);
     }
 }

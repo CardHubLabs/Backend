@@ -15,7 +15,7 @@ import java.util.Locale;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 @RestControllerAdvice(basePackages = {
         "com.kant.cardhub.order", "com.kant.cardhub.payment", "com.kant.cardhub.shipment",
-        "com.kant.cardhub.trade", "com.kant.cardhub.market", "com.kant.cardhub.review"
+        "com.kant.cardhub.trade", "com.kant.cardhub.market", "com.kant.cardhub.review", "com.kant.cardhub.operations"
 })
 public class CommerceExceptionHandler {
 

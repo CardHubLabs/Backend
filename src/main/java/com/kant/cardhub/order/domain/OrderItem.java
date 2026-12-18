@@ -34,11 +34,20 @@ public class OrderItem {
     @Column(name = "unit_price", nullable = false)
     private long unitPrice;
 
+    @Column(name = "reserved_offer_id")
+    private UUID reservedOfferId;
+
+    @Column(name = "list_price")
+    private Long listPrice;
+
     @Column(name = "source_offer_id")
     private UUID sourceOfferId;
 
-    @Column(name = "card_condition_snapshot", nullable = false, length = 40)
+    @Column(name = "card_condition_snapshot", length = 40)
     private String cardConditionSnapshot;
+
+    @jakarta.persistence.Embedded
+    private com.kant.cardhub.listing.domain.Grading grading;
 
     @Column(name = "shipping_fee_snapshot", nullable = false)
     private long shippingFeeSnapshot;
@@ -48,6 +57,11 @@ public class OrderItem {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    private String languageSnapshot;
+    private UUID englishVariantSnapshot;
+    public String getLanguageSnapshot() { return languageSnapshot; }
+    public UUID getEnglishVariantSnapshot() { return englishVariantSnapshot; }
 
     protected OrderItem() {
     }
@@ -59,8 +73,11 @@ public class OrderItem {
         this.cardVariantId = draft.cardVariantId();
         this.listingTitle = draft.listingTitle();
         this.unitPrice = draft.price();
-        this.sourceOfferId = draft.sourceOfferId();
+        this.reservedOfferId = draft.sourceOfferId();
         this.cardConditionSnapshot = draft.cardConditionSnapshot();
+        this.grading = draft.grading();
+        this.languageSnapshot = draft.language();
+        this.englishVariantSnapshot = draft.englishVariantId();
         this.shippingFeeSnapshot = draft.shippingFee();
         this.primaryImageStorageKey = draft.primaryImageStorageKey();
         this.createdAt = now;
@@ -86,7 +103,15 @@ public class OrderItem {
         return unitPrice;
     }
 
-    public UUID getSourceOfferId() { return sourceOfferId; }
+    public UUID getSourceOfferId() { return sourceOfferId == null ? reservedOfferId : sourceOfferId; }
+    public void settleOffer() {
+        if (reservedOfferId != null) sourceOfferId = reservedOfferId;
+    }
+    public void snapshotListPrice(long price) {
+        if (price > unitPrice) listPrice = price;
+    }
+    public Long getListPrice() { return listPrice; }
+    public com.kant.cardhub.listing.domain.Grading getGrading() { return grading; }
     public String getCardConditionSnapshot() { return cardConditionSnapshot; }
     public long getShippingFeeSnapshot() { return shippingFeeSnapshot; }
     public String getPrimaryImageStorageKey() { return primaryImageStorageKey; }

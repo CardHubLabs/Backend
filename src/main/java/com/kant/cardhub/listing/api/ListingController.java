@@ -1,6 +1,10 @@
 package com.kant.cardhub.listing.api;
 
 import com.kant.cardhub.common.api.ApiResponse;
+import com.kant.cardhub.catalog.domain.CardLanguage;
+import com.kant.cardhub.listing.domain.ListingImage.Side;
+import com.kant.cardhub.common.error.BusinessException;
+import com.kant.cardhub.common.error.ErrorCode;
 import com.kant.cardhub.common.security.CurrentUserId;
 import com.kant.cardhub.listing.application.ListingService;
 import com.kant.cardhub.listing.application.ListingView;
@@ -57,10 +61,16 @@ public class ListingController {
             @RequestParam(required = false) @Min(0) Long minPrice,
             @RequestParam(required = false) @Min(0) Long maxPrice,
             @RequestParam(defaultValue = "latest") String sort,
+            @RequestParam(required = false) @Size(max = 20) String tier,
+            @RequestParam(required = false) @Size(max = 10) String gradingCompany,
+            @RequestParam(required = false) @Size(max = 10) String grade,
+            @RequestParam(defaultValue = "false") boolean freeShipping,
+            @RequestParam(defaultValue = "false") boolean photoOnly,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
-        return ApiResponse.success(listingService.search(cardVariantId, minPrice, maxPrice, sort, page, size));
+        return ApiResponse.success(listingService.search(cardVariantId, minPrice, maxPrice, sort, tier,
+                gradingCompany, grade, freeShipping, photoOnly, page, size));
     }
 
     @GetMapping("/listings/{listingId}")
@@ -111,8 +121,8 @@ public class ListingController {
             @Valid @RequestBody CreateListingRequest request
     ) {
         return ApiResponse.success(listingService.create(
-                userId, request.cardVariantId(), request.cardCondition(), request.description(),
-                request.price(), request.shippingFee(), request.uploadSessionIds()
+                userId, request.cardVariantId(), request.language(), request.cardCondition(), request.grading(), request.description(),
+                request.price(), request.shippingFee(), request.orderedPhotos()
         ));
     }
 
@@ -133,7 +143,7 @@ public class ListingController {
             @Valid @RequestBody UpdateListingRequest request
     ) {
         return ApiResponse.success(listingService.update(
-                userId, listingId, request.cardCondition(), request.description(), request.price(), request.shippingFee()
+                userId, listingId, request.cardCondition(), request.grading(), request.description(), request.price(), request.shippingFee(), request.version()
         ));
     }
 
@@ -188,27 +198,36 @@ public class ListingController {
         listingService.delete(userId, listingId);
     }
 
-    @Schema(description = "검증 완료 이미지로 매물을 등록하는 요청")
+    public record Photo(@NotNull UUID uploadSessionId, @NotNull Side side) {}
+
+    @Schema(description = "영문 예시 판본 ID와 실제 판매 언어, 검증한 앞뒷면 사진으로 등록합니다.")
     public record CreateListingRequest(
             @Schema(description = "등록 가능한 카드 Variant ID", example = "6fd16860-e4b2-40a8-a239-b9af9bd6ff17")
             @NotNull UUID cardVariantId,
             @Schema(description = "카드 상태", example = "NEAR_MINT")
-            @NotNull CardCondition cardCondition,
+            CardCondition cardCondition,
+            com.kant.cardhub.listing.domain.Grading grading,
             @Schema(description = "매물 설명", example = "슬리브에 보관해 모서리 손상이 없습니다.")
             @Size(max = 2_000) String description,
             @Schema(description = "상품 가격(원)", example = "30000")
             @Min(500) @Max(100_000_000) long price,
             @Schema(description = "배송비(원)", example = "3000")
             @Min(0) long shippingFee,
-            @Schema(
-                    description = "검증 완료된 업로드 세션 ID 2~6개",
-                    example = "[\"26d94825-aed5-4fa3-ac77-ad278ff384e1\",\"7686097f-42e5-4426-bf31-f46b0788405f\"]"
-            )
-            @NotNull @Size(min = 2, max = 6) List<@NotNull UUID> uploadSessionIds
-    ) {}
+            @NotNull CardLanguage language,
+            @NotNull @Size(min = 2, max = 6) List<@Valid @NotNull Photo> photos
+    ) {
+        List<UUID> orderedPhotos() {
+            if (photos.stream().filter(p -> p.side() == Side.FRONT).count() != 1 ||
+                    photos.stream().filter(p -> p.side() == Side.BACK).count() != 1)
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "앞면과 뒷면 사진을 각각 한 장 지정해 주세요.");
+            return photos.stream().sorted(java.util.Comparator.comparing(Photo::side)).map(Photo::uploadSessionId).toList();
+        }
+    }
 
     public record UpdateListingRequest(
-            @NotNull CardCondition cardCondition,
+            @jakarta.validation.constraints.NotNull @Min(0) Long version,
+            CardCondition cardCondition,
+            com.kant.cardhub.listing.domain.Grading grading,
             @Size(max = 2_000) String description,
             @Min(500) @Max(100_000_000) long price,
             @Min(0) long shippingFee

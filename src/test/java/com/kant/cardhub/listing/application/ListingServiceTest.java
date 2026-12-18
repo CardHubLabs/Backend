@@ -54,7 +54,9 @@ class ListingServiceTest {
     void setUp() {
         service = new ListingService(
                 listingRepository, imageRepository, catalogService, uploadService, objectStorage,
-                Clock.fixed(NOW, ZoneOffset.UTC), List.of(eventPort), activeUserLock
+                Clock.fixed(NOW, ZoneOffset.UTC), List.of(eventPort), activeUserLock,
+                org.mockito.Mockito.mock(com.kant.cardhub.operations.SellerService.class),
+                org.mockito.Mockito.mock(com.kant.cardhub.offer.application.OfferService.class)
         );
     }
 
@@ -65,7 +67,7 @@ class ListingServiceTest {
         Listing listing = Listing.create(
                 sellerId, variantId, CardCondition.NEAR_MINT, null, 10_000, 3_000, NOW.minusSeconds(1)
         );
-        when(listingRepository.findById(listing.getId())).thenReturn(Optional.of(listing));
+        when(listingRepository.findByIdForUpdate(listing.getId())).thenReturn(Optional.of(listing));
         when(imageRepository.findAllByListingIdOrderBySortOrderAsc(listing.getId())).thenReturn(List.of());
 
         ListingView.Detail result = service.update(
@@ -82,7 +84,7 @@ class ListingServiceTest {
         Listing listing = Listing.create(
                 sellerId, UUID.randomUUID(), CardCondition.NEAR_MINT, null, 10_000, 3_000, NOW.minusSeconds(1)
         );
-        when(listingRepository.findById(listing.getId())).thenReturn(Optional.of(listing));
+        when(listingRepository.findByIdForUpdate(listing.getId())).thenReturn(Optional.of(listing));
         when(imageRepository.findAllByListingIdOrderBySortOrderAsc(listing.getId())).thenReturn(List.of());
 
         service.update(sellerId, listing.getId(), CardCondition.MINT, null, 10_000, 0);

@@ -146,9 +146,9 @@ public class PaymentController {
     ) {
     }
 
-    public record RefundResponse(UUID id, UUID orderId, long amount, RefundStatus status) {
+    public record RefundResponse(UUID id, UUID orderId, long amount, RefundStatus status, String decisionReason) {
         static RefundResponse from(Refund refund) {
-            return new RefundResponse(refund.getId(), refund.getOrderId(), refund.getAmount(), refund.getStatus());
+            return new RefundResponse(refund.getId(), refund.getOrderId(), refund.getAmount(), refund.getStatus(), refund.getDecisionReason());
         }
     }
 

@@ -39,7 +39,7 @@ class RefundTransactionServiceTest {
         Fixture fixture = fixture(true);
 
         RefundStatus status = fixture.service.finalizeRefund(
-                fixture.refund.getId(), PaymentGateway.PaymentGatewayResult.approved("CANCELLED", NOW));
+                fixture.refund.getId(), 1, PaymentGateway.PaymentGatewayResult.approved("CANCELLED", NOW));
 
         assertThat(status).isEqualTo(RefundStatus.APPROVED);
         assertThat(fixture.order.getStatus()).isEqualTo(OrderStatus.REFUNDED);
@@ -53,7 +53,7 @@ class RefundTransactionServiceTest {
         Fixture fixture = fixture(true);
 
         RefundStatus status = fixture.service.finalizeRefund(
-                fixture.refund.getId(), PaymentGateway.PaymentGatewayResult.declined("NOT_CANCELLABLE"));
+                fixture.refund.getId(), 1, PaymentGateway.PaymentGatewayResult.declined("NOT_CANCELLABLE"));
 
         assertThat(status).isEqualTo(RefundStatus.FAILED);
         assertThat(fixture.order.getStatus()).isEqualTo(OrderStatus.PAID);
@@ -65,7 +65,7 @@ class RefundTransactionServiceTest {
         Fixture fixture = fixture(false);
 
         RefundStatus status = fixture.service.finalizeRefund(
-                fixture.refund.getId(), PaymentGateway.PaymentGatewayResult.unknown("TIMEOUT"));
+                fixture.refund.getId(), 1, PaymentGateway.PaymentGatewayResult.unknown("TIMEOUT"));
 
         assertThat(status).isEqualTo(RefundStatus.UNKNOWN);
         assertThat(fixture.order.getStatus()).isEqualTo(OrderStatus.REFUND_REQUESTED);
@@ -97,7 +97,7 @@ class RefundTransactionServiceTest {
 
         RefundTransactionService service = new RefundTransactionService(
                 refundRepository, paymentRepository, orderRepository, listings, provider,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), mock(com.kant.cardhub.operations.SettlementService.class), mock(RefundEvents.class));
         return new Fixture(service, orderRepository, listings, tradePort, order, refund);
     }
 
