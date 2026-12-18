@@ -14,10 +14,6 @@ import java.util.UUID;
 @Service
 public class MarketSegments {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-    private static final String PUBLIC_TRADES = """
-            AND excluded = false
-            AND EXISTS (SELECT 1 FROM listings ml WHERE ml.id = trades.listing_id AND ml.moderation_status = 'CLEAR')
-            """;
     private final JdbcTemplate jdbc;
     private final Clock clock;
     public MarketSegments(JdbcTemplate jdbc, Clock clock) { this.jdbc=jdbc; this.clock=clock; }
@@ -35,11 +31,10 @@ public class MarketSegments {
                 SELECT (occurred_at AT TIME ZONE 'Asia/Seoul')::date AS day,
                        round((percentile_cont(0.5) WITHIN GROUP (ORDER BY price))::numeric)::bigint AS median,
                        count(*) AS volume
-                FROM trades
+                FROM public_trades
                 WHERE card_variant_id = ? AND occurred_at >= ? AND occurred_at <= ?
                   AND card_condition IS NOT DISTINCT FROM ? AND grading_company IS NOT DISTINCT FROM ?
                   AND grading_grade IS NOT DISTINCT FROM ? AND grading_label IS NOT DISTINCT FROM ?
-                """ + PUBLIC_TRADES + """
                 GROUP BY day ORDER BY day
                 """, (rs, index) -> new HistoryPoint(rs.getObject("day", LocalDate.class), rs.getLong("median"), rs.getLong("volume")),
                 variantId, Timestamp.from(now.minus(Duration.ofDays(90))), Timestamp.from(now), condition, company, grade, label);
@@ -60,15 +55,14 @@ public class MarketSegments {
                     count(*) FILTER(WHERE occurred_at >= ?) volume,
                     min(price) FILTER (WHERE occurred_at >= ?) low30,
                     max(price) FILTER (WHERE occurred_at >= ?) high30
-                FROM trades WHERE card_variant_id=?
-                """ + PUBLIC_TRADES + """
+                FROM public_trades WHERE card_variant_id=?
                     AND (card_condition IS NOT NULL OR grading_company IS NOT NULL)
                 GROUP BY card_condition,grading_company,grading_grade,grading_label
             ), asks AS (
                 SELECT card_condition,grading_company,grading_grade,grading_label,min(price) lowest,count(*) active_count,
                     count(*) FILTER (WHERE EXISTS (SELECT 1 FROM listing_images i WHERE i.listing_id = listings.id)) photo_count,
                     count(*) FILTER (WHERE shipping_fee = 0) free_shipping_count
-                FROM listings WHERE card_variant_id=? AND status='ACTIVE' AND moderation_status='CLEAR'
+                FROM available_listings listings WHERE card_variant_id=?
                 GROUP BY card_condition,grading_company,grading_grade,grading_label
             )
             SELECT coalesce(s.card_condition,a.card_condition) cond,

@@ -65,7 +65,7 @@ public class OfferService {
         activeUserLock.requireActive(buyerId);
         Listing listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
-        if (!listing.isReservable()) throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
+        if (!listing.isReservable() || listingRepository.paused(listing.getSellerId())) throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
         if (listing.isOwnedBy(buyerId)) throw new BusinessException(ErrorCode.OFFER_FORBIDDEN);
         if (offeredPrice < Offer.MIN_PRICE || offeredPrice > listing.getPrice()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "제안 가격은 500원 이상, 매물 가격 이하여야 합니다.");
@@ -265,7 +265,7 @@ public class OfferService {
     private Listing lockActiveListing(UUID listingId) {
         Listing listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
-        if (!listing.isReservable()) throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
+        if (!listing.isReservable() || listingRepository.paused(listing.getSellerId())) throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
         return listing;
     }
 

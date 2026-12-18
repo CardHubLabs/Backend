@@ -1,0 +1,171 @@
+package com.kant.cardhub.operations;
+
+import com.kant.cardhub.common.api.ApiResponse;
+import com.kant.cardhub.common.error.BusinessException;
+import com.kant.cardhub.common.error.ErrorCode;
+import com.kant.cardhub.common.security.CurrentUserId;
+import com.kant.cardhub.notification.application.*;
+import com.kant.cardhub.notification.domain.NotificationType;
+import com.kant.cardhub.shipment.application.ShippingCarrierService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+import static com.kant.cardhub.storage.application.PhotoValidation.validImage;
+import java.io.*;
+import java.util.*;
+
+/** Evidence never goes through the public listing CDN. Participants are derived from the ticket and order. */
+@RestController
+@RequestMapping("/api/v1")
+@RequiredArgsConstructor
+public class CaseController {
+    private final JdbcTemplate db;
+    private final ShippingCarrierService carriers;
+    private final MarketAudit audit;
+    private final NotificationService notifications;
+    private static final int MAX_BYTES=5*1024*1024;
+
+    record Ticket(UUID id, UUID owner, UUID seller, UUID order, boolean open, boolean admin) {}
+    public record ThreadView(List<Map<String,Object>> messages, List<Map<String,Object>> evidence,
+                             List<Map<String,Object>> returns) {}
+    public record ReturnRequest(@NotNull UUID ticketId, @NotBlank @Size(max=500) String reason) {}
+    public record Decision(boolean approve,@NotBlank @Size(max=500) String reason) {}
+    public record Tracking(@NotBlank @Size(max=40) String carrierCode,
+                           @NotBlank @Pattern(regexp="[A-Za-z0-9]{5,60}") String trackingNumber) {}
+
+    private Ticket ticket(UUID actor,UUID id,boolean write) {
+        var t = db.query("""
+            select t.user_id,o.seller_id,t.order_id,t.status,
+                   exists(select 1 from users where id=? and role='ADMIN' and status='ACTIVE'
+                       and id is distinct from t.reported_user_id)
+            from support_tickets t left join orders o on o.id=t.order_id where t.id=?
+            """ + (write?" for update of t":""),(r,n)->new Ticket(id,r.getObject(1,UUID.class),r.getObject(2,UUID.class),
+                r.getObject(3,UUID.class),"OPEN".equals(r.getString(4)),r.getBoolean(5)),actor,id)
+            .stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (!actor.equals(t.owner()) && !actor.equals(t.seller()) && !t.admin())
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        if (write && !t.open()) throw new BusinessException(ErrorCode.CONFLICT);
+        return t;
+    }
+
+    @GetMapping("/support/{id}")
+    public ApiResponse<ThreadView> thread(@CurrentUserId UUID actor,@PathVariable UUID id) {
+        ticket(actor,id,false);
+        return ApiResponse.success(new ThreadView(
+            db.queryForList("select id,actor_id,body,created_at from support_replies where ticket_id=? order by created_at,id",id),
+            db.queryForList("select id,owner_id,content_type,created_at from support_evidence where ticket_id=? order by created_at,id",id),
+            db.queryForList("select * from order_returns where ticket_id=?",id)));
+    }
+
+    @PostMapping("/support/{id}/messages")
+    @Transactional
+    public ApiResponse<UUID> reply(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                    @Valid @RequestBody OperationsController.Reply input) {
+        var t=ticket(actor,id,true);
+        UUID message=UUID.randomUUID();
+        db.update("insert into support_replies(id,ticket_id,actor_id,body,created_at) values(?,?,?,?,now())",
+                message,id,actor,input.body().trim());
+        if (t.admin()) audit.record(actor,"SUPPORT_REPLY",id,null);
+        notifyParties(t,actor,NotificationType.SUPPORT_REPLY,"문의에 새 답변이 도착했습니다.");
+        return ApiResponse.success(message);
+    }
+
+    @PostMapping(value="/support/{id}/evidence",consumes={"image/jpeg","image/png"})
+    @Transactional
+    public ApiResponse<UUID> upload(@CurrentUserId UUID actor,@PathVariable UUID id,HttpServletRequest request)
+            throws IOException {
+        ticket(actor,id,false);
+        if (request.getContentLengthLong()>MAX_BYTES) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        byte[] content=request.getInputStream().readNBytes(MAX_BYTES+1);
+        String type=request.getContentType().split(";")[0];
+        if (content.length>MAX_BYTES || !validImage(type,content))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,"5MB 이하의 JPEG 또는 PNG 사진을 제출해 주세요.");
+        var t=ticket(actor,id,true);
+        if (db.queryForObject("select count(*) from support_evidence where ticket_id=? and owner_id=?",Integer.class,id,actor)>=10)
+            throw new BusinessException(ErrorCode.CONFLICT,"사건당 사진은 1인 10장까지 제출할 수 있습니다.");
+        UUID evidence=UUID.randomUUID();
+        db.update("insert into support_evidence(id,ticket_id,owner_id,content_type,content) values(?,?,?,?,?)",
+                evidence,id,actor,type,content);
+        notifyParties(t,actor,NotificationType.DISPUTE_UPDATE,"증빙이 추가되었습니다.");
+        return ApiResponse.success(evidence);
+    }
+
+
+    @GetMapping("/support/{id}/evidence/{file}")
+    public ResponseEntity<byte[]> download(@CurrentUserId UUID actor,@PathVariable UUID id,@PathVariable UUID file) {
+        var t=ticket(actor,id,false);
+        if (t.admin()) audit.record(actor,"EVIDENCE_READ",file,null);
+        return db.query("select content_type,content from support_evidence where id=? and ticket_id=?",
+                (r,n)->ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .contentType(MediaType.parseMediaType(r.getString(1))).body(r.getBytes(2)),file,id)
+                .stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+    }
+
+    @PostMapping("/orders/{id}/return")
+    @Transactional
+    public ApiResponse<Void> request(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                      @Valid @RequestBody ReturnRequest input) {
+        var status=db.query("select status from orders where id=? and buyer_id=? and dispute_open for update",
+            (r,n)->r.getString(1),id,actor).stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.FORBIDDEN));
+        var t=ticket(actor,input.ticketId(),true);
+        if (!id.equals(t.order()) || !Set.of("SHIPPED","DELIVERED","CONFIRMED").contains(status))
+            throw new BusinessException(ErrorCode.CONFLICT);
+        MarketAudit.changed(db.update("""
+            insert into order_returns(ticket_id,order_id,status,reason) values(?,?,'REQUESTED',?) on conflict do nothing
+            """,t.id(),id,input.reason()));
+        notifyParties(t,actor,NotificationType.RETURN_UPDATE,"반품 요청이 접수되었습니다.");
+        return ApiResponse.empty();
+    }
+
+    @PostMapping("/admin/support/{id}/return-decision")
+    @Transactional
+    public ApiResponse<Void> decide(@CurrentUserId UUID actor,@PathVariable UUID id,@Valid @RequestBody Decision input) {
+        var t=ticket(actor,id,true);
+        if (!t.admin() || actor.equals(t.owner()) || actor.equals(t.seller())) throw new BusinessException(ErrorCode.FORBIDDEN);
+        String state=input.approve()?"APPROVED":"REJECTED";
+        MarketAudit.changed(db.update("""
+            update order_returns set status=?,decision_reason=?,updated_at=now() where ticket_id=? and status='REQUESTED'
+            """,state,input.reason(),id));
+        audit.record(actor,"RETURN_"+state,id,input.reason());
+        notifyParties(t,actor,NotificationType.RETURN_UPDATE,"반품 심사 결과가 도착했습니다.");
+        return ApiResponse.empty();
+    }
+
+    @PostMapping("/support/{id}/return-shipment")
+    @Transactional
+    public ApiResponse<Void> ship(@CurrentUserId UUID actor,@PathVariable UUID id,@Valid @RequestBody Tracking input) {
+        var t=ticket(actor,id,true);
+        if (!actor.equals(t.owner())) throw new BusinessException(ErrorCode.FORBIDDEN);
+        MarketAudit.changed(db.update("""
+            update order_returns set status='SHIPPED',carrier_code=?,tracking_number=?,updated_at=now()
+            where ticket_id=? and status='APPROVED'
+            """,carriers.requireActiveCode(input.carrierCode()),input.trackingNumber(),id));
+        notifyParties(t,actor,NotificationType.RETURN_UPDATE,"반송 운송장이 등록되었습니다.");
+        return ApiResponse.empty();
+    }
+
+    @PostMapping("/support/{id}/return-received")
+    @Transactional
+    public ApiResponse<Void> receive(@CurrentUserId UUID actor,@PathVariable UUID id) {
+        var t=ticket(actor,id,true);
+        if (actor.equals(t.owner()) || !(actor.equals(t.seller()) || t.admin())) throw new BusinessException(ErrorCode.FORBIDDEN);
+        MarketAudit.changed(db.update("update order_returns set status='RECEIVED',updated_at=now() where ticket_id=? and status='SHIPPED'",id));
+        audit.record(actor,"RETURN_RECEIVED",id,null);
+        notifyParties(t,actor,NotificationType.RETURN_UPDATE,"반품 수령을 확인했습니다.");
+        return ApiResponse.empty();
+    }
+
+    private void notifyParties(Ticket t,UUID actor,NotificationType type,String title) {
+        for (UUID recipient:new UUID[]{t.owner(),t.seller()}) {
+            if (recipient==null || recipient.equals(actor)) continue;
+            notifications.send(new NotificationCommand(recipient,type,title,"고객센터에서 확인해 주세요.",
+                "SUPPORT",t.id(),"case:"+UUID.randomUUID()));
+        }
+    }
+}

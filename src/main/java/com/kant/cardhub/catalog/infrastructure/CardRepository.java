@@ -17,7 +17,8 @@ import java.util.UUID;
 public interface CardRepository extends JpaRepository<Card, UUID> {
 
     String PUBLIC_ASK = """
-            l.status = com.kant.cardhub.listing.domain.ListingStatus.ACTIVE
+            exists (select u.id from User u where u.id=l.sellerId and not u.shopPaused and u.status=com.kant.cardhub.user.domain.UserStatus.ACTIVE)
+            and l.status = com.kant.cardhub.listing.domain.ListingStatus.ACTIVE
             and l.moderationStatus = com.kant.cardhub.listing.domain.ListingModerationStatus.CLEAR
             """;
 
@@ -35,18 +36,20 @@ public interface CardRepository extends JpaRepository<Card, UUID> {
               and (:gameCode is null or exists (
                   select g.id from CardGame g where g.id = s.gameId and g.code = :gameCode))
               and (:rarity = '' or upper(c.rarity) = :rarity)
-              and (:query = '' or lower(c.name) like lower(concat('%', :query, '%')) escape '!'
-                   or lower(c.nameKo) like lower(concat('%', :query, '%')) escape '!'
-                   or lower(c.nameEn) like lower(concat('%', :query, '%')) escape '!'
-                   or lower(c.nameJa) like lower(concat('%', :query, '%')) escape '!'
-                   or lower(c.cardNumber) like lower(concat('%', :query, '%')) escape '!'
-                   or lower(s.name) like lower(concat('%', :query, '%')) escape '!')
+              and (:query = '' or cast(function('cardhub_matches',:query,
+                   concat(coalesce(c.name,''),' ',coalesce(c.nameKo,''),' ',coalesce(c.nameEn,''),' ',
+                     coalesce(c.nameJa,''),' ',c.cardNumber,' ',s.name,' ',coalesce(c.rarity,''))) as Boolean)=true)
               and ((:versionType is null and (:language is null or s.code like concat(:sourcePrefix, '%')))
                    or exists (select v.id from CardVariant v where v.cardId = c.id
                      and (:language is null or v.language = :language)
                      and (:versionType is null or v.versionType = :versionType)))
             """
-            + " and (:onlyListed = false or " + LOWEST_ASK + " is not null)"
+            + " and (:onlyListed = false or " + LOWEST_ASK + """
+              is not null or (:language=com.kant.cardhub.catalog.domain.CardLanguage.EN and exists(
+                 select l.id from Listing l, CardVariant v, CardVariant en
+                  where en.cardId=c.id and v.englishVariantId=en.id and l.cardVariantId=v.id
+                    and (:versionType is null or en.versionType=:versionType) and
+            """ + PUBLIC_ASK + ")))"
             + " and (:minPrice is null or " + LOWEST_ASK + " >= :minPrice)"
             + " and (:maxPrice is null or " + LOWEST_ASK + " <= :maxPrice)";
 
@@ -109,6 +112,15 @@ public interface CardRepository extends JpaRepository<Card, UUID> {
             """)
     List<Ask> activeAsks(@Param("cardIds") List<UUID> cardIds, @Param("versionType") VersionType versionType,
                          @Param("language") CardLanguage language);
+
+    @Query("""
+            select en.id as cardId,v.id as variantId,v.language as language,min(l.price) as price
+            from CardVariant en, CardVariant v, Listing l
+            where en.id in :anchors and (v.id=en.id or v.englishVariantId=en.id) and l.cardVariantId=v.id and
+            """ + PUBLIC_ASK + """
+            group by en.id,v.id,v.language order by min(l.price),v.id
+            """)
+    List<Ask> asksForPrintings(List<UUID> anchors);
 
     @Query("""
             select v from CardVariant v where v.cardId in :cardIds and (:language is null or v.language = :language)

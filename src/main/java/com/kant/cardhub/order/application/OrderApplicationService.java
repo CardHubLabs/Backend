@@ -127,7 +127,7 @@ public class OrderApplicationService {
                         listing.shippingFee(),
                         acceptedOfferId,
                         listing.cardCondition(),
-                        listing.primaryImageStorageKey(), listing.grading()))
+                        listing.primaryImageStorageKey(), listing.grading(), listing.language(), listing.englishVariantId()))
                 .toList();
         Order order = Order.create(
                 buyerId, sellerId, drafts, address.ciphertext(), address.keyVersion(),

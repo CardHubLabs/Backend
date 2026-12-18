@@ -58,6 +58,11 @@ public class OrderItem {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    private String languageSnapshot;
+    private UUID englishVariantSnapshot;
+    public String getLanguageSnapshot() { return languageSnapshot; }
+    public UUID getEnglishVariantSnapshot() { return englishVariantSnapshot; }
+
     protected OrderItem() {
     }
 
@@ -71,6 +76,8 @@ public class OrderItem {
         this.reservedOfferId = draft.sourceOfferId();
         this.cardConditionSnapshot = draft.cardConditionSnapshot();
         this.grading = draft.grading();
+        this.languageSnapshot = draft.language();
+        this.englishVariantSnapshot = draft.englishVariantId();
         this.shippingFeeSnapshot = draft.shippingFee();
         this.primaryImageStorageKey = draft.primaryImageStorageKey();
         this.createdAt = now;

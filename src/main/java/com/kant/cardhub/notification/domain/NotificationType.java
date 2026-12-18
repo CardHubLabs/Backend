@@ -11,6 +11,7 @@ public enum NotificationType {
     OFFER_EXPIRED,
     PRICE_ALERT,
     LISTING_ALERT,
+    SELLER_REVIEW, RETURN_UPDATE, DISPUTE_UPDATE,
     UNDERCUT
 }
 

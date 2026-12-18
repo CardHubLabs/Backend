@@ -71,14 +71,17 @@ public class ListingEngagementService {
     private void notifyUndercutSellers(UUID listingId, UUID variantId, UUID sellerId, long price) {
         List<UUID> recipients = jdbcTemplate.queryForList("""
                 SELECT DISTINCT seller_id
-                  FROM listings
+                  FROM available_listings l
                  WHERE card_variant_id = ?
+                   AND EXISTS (SELECT 1 FROM available_listings x WHERE x.id=?
+                     AND (l.card_condition,l.grading_company,l.grading_grade,l.grading_label) IS NOT DISTINCT FROM
+                         (x.card_condition,x.grading_company,x.grading_grade,x.grading_label))
                    AND status = 'ACTIVE'
                    AND moderation_status = 'CLEAR'
                    AND price > ?
                    AND id <> ?
                    AND seller_id <> ?
-                """, UUID.class, variantId, price, listingId, sellerId);
+                """, UUID.class, variantId, listingId, price, listingId, sellerId);
 
         for (UUID recipientId : recipients) {
             notificationService.send(new NotificationCommand(

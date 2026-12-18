@@ -48,6 +48,7 @@ public class LocalObjectStorageAdapter implements ObjectStoragePort {
     }
 
     public void put(String storageKey, String contentType, byte[] bytes) {
+        if (storageKey.startsWith("listing-images/verified/")) throw new IllegalArgumentException("읽기 전용 사진입니다.");
         LocalObject expected = requireObject(storageKey);
         if (!expected.contentType().equalsIgnoreCase(contentType) || expected.fileSize() != bytes.length) {
             throw new IllegalArgumentException("Uploaded object metadata does not match presigned request");

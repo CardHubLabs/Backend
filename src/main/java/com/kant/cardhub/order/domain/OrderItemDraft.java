@@ -11,8 +11,15 @@ public record OrderItemDraft(
         UUID sourceOfferId,
         String cardConditionSnapshot,
         String primaryImageStorageKey,
-        com.kant.cardhub.listing.domain.Grading grading
+        com.kant.cardhub.listing.domain.Grading grading,
+        String language,
+        UUID englishVariantId
 ) {
+    public OrderItemDraft(UUID listingId, UUID cardVariantId, String title, long price, long shippingFee, UUID offer, String condition, String image,
+            com.kant.cardhub.listing.domain.Grading grading) {
+        this(listingId,cardVariantId,title,price,shippingFee,offer,condition,image,grading,null,null);
+    }
+
     public OrderItemDraft(UUID listingId, UUID cardVariantId, String listingTitle, long price, long shippingFee, UUID sourceOfferId, String cardConditionSnapshot, String primaryImageStorageKey) { this(listingId,cardVariantId,listingTitle,price,shippingFee,sourceOfferId,cardConditionSnapshot,primaryImageStorageKey,null); }
     public OrderItemDraft(
             UUID listingId,

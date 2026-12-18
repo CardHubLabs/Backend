@@ -24,7 +24,7 @@ public interface MarketPriceStatRepository extends JpaRepository<MarketPriceStat
                 round((percentile_cont(0.5) within group (order by t.price)
                     filter (where t.occurred_at >= :since90d))::numeric)::bigint as "median90d",
                 count(*) filter (where t.occurred_at >= :since30d) as "volume30d"
-              from trades t
+              from public_trades t
              where t.card_variant_id = :variantId
                and t.excluded = false
             """, nativeQuery = true)
@@ -37,7 +37,7 @@ public interface MarketPriceStatRepository extends JpaRepository<MarketPriceStat
 
     @Query(value = """
             select min(price)
-              from listings
+              from available_listings
              where card_variant_id = :variantId
                and status = 'ACTIVE'
                and moderation_status = 'CLEAR'
@@ -47,10 +47,10 @@ public interface MarketPriceStatRepository extends JpaRepository<MarketPriceStat
     @Query(value = """
             select candidate.card_variant_id
               from (
-                    select card_variant_id from listings
+                    select card_variant_id from available_listings
                      where status = 'ACTIVE' and moderation_status = 'CLEAR'
                     union
-                    select card_variant_id from trades where excluded = false
+                    select card_variant_id from public_trades where excluded = false
                     union
                     select card_variant_id from market_price_stats
                    ) candidate

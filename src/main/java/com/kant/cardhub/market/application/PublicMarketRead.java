@@ -18,19 +18,18 @@ public class PublicMarketRead {
     private static final String TRADES = """
             select t.id, t.listing_id, t.price, t.occurred_at,
                    t.card_condition, t.grading_company, t.grading_grade, t.grading_label,
-                   v.id as variant_id, v.language, v.version, v.print_type,
+                   v.id as variant_id, v.language, case when v.seller_declared then v.version_type else v.version end as version, v.print_type,
                    c.id as card_id, coalesce(c.name_ko, c.name) as card_name,
-                   case when v.image_url = c.image_url then coalesce(c.thumbnail_url, v.image_url)
-                        else v.image_url end as thumbnail_url,
+                   coalesce(en.image_url,case when v.image_url = c.image_url then coalesce(c.thumbnail_url, v.image_url)
+                        else v.image_url end) as thumbnail_url,
                    g.code as game_code
-            from trades t
-            join listings l on l.id = t.listing_id
+            from public_trades t
             join card_variants v on v.id = t.card_variant_id
-            join cards c on c.id = v.card_id
+            left join card_variants en on en.id = v.english_variant_id
+            join cards c on c.id = coalesce(en.card_id,v.card_id)
             join card_sets s on s.id = c.card_set_id
             join card_games g on g.id = s.game_id
-            where t.excluded = false and l.moderation_status = 'CLEAR'
-              and (cast(:game as varchar) is null or g.code = :game)
+            where (cast(:game as varchar) is null or g.code = :game)
             """;
 
     public record CardLink(UUID cardId, String cardName, UUID variantId, GameCode gameCode,

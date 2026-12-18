@@ -36,6 +36,14 @@ public class UploadSession {
     @Column(name = "file_size", nullable = false)
     private long fileSize;
 
+    private String contentHash;
+    public String getContentHash() { return contentHash; }
+    public void verifiedObject(String key, String hash) {
+        requireOwnerState(UploadStatus.VERIFIED);
+        storageKey = key;
+        contentHash = hash;
+    }
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private UploadStatus status;
@@ -126,6 +134,7 @@ public class UploadSession {
     public void attach(UUID requesterId, Instant now) {
         if (!ownerId.equals(requesterId)) throw new BusinessException(ErrorCode.FORBIDDEN);
         requireOwnerState(UploadStatus.VERIFIED);
+        if (!now.isBefore(expiresAt)) throw new BusinessException(ErrorCode.CONFLICT, "업로드가 만료됐습니다.");
         this.status = UploadStatus.ATTACHED;
         this.updatedAt = now;
     }

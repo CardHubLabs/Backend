@@ -51,6 +51,7 @@ public class RefundRequestService {
     public Refund adminRefund(UUID actor, UUID orderId, String reason) {
         Order order = lock(orderId);
         if (order.getBuyerId().equals(actor) || order.getSellerId().equals(actor)) throw new SecurityException();
+        settlements.requireRefundable(orderId);
         order.requestAdminRefund(clock.instant());
         settlements.freeze(orderId, "REFUND_REQUESTED");
         audit.record(actor, "ORDER_REFUND", orderId, reason);

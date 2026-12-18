@@ -21,6 +21,9 @@ import java.util.UUID;
 @Service
 public class UserService {
 
+    @org.springframework.beans.factory.annotation.Value("${cardhub.terms-version:2027-02}")
+    private String termsVersion = "2027-02";
+
     private static final int MINIMUM_AGE = 15;
 
     private final UserRepository userRepository;
@@ -59,6 +62,7 @@ public class UserService {
             throw new BusinessException(ErrorCode.ONBOARDING_REQUIRED, "서비스 이용약관 동의가 필요합니다.");
         }
         user.updateProfile(request.nickname(), request.birthDate(), termsAgreedAt);
+        if (termsAgreedAt != null) userRepository.acceptTerms(userId, termsVersion, termsAgreedAt);
         return user;
     }
 

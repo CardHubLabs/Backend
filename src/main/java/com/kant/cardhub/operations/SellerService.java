@@ -22,6 +22,7 @@ public class SellerService {
     private final SensitiveDataCipher cipher;
     private final ActiveUserLock users;
     private final MarketAudit audit;
+    private final com.kant.cardhub.notification.application.NotificationService notifications;
 
     public record Application(@NotBlank @Pattern(regexp="INDIVIDUAL") String sellerType,
                               @NotBlank @Pattern(regexp="010[0-9]{8}") String phone,
@@ -33,7 +34,8 @@ public class SellerService {
                          @AssertTrue boolean contactsVerified, @AssertTrue boolean accountOwnerVerified,
                          @NotBlank @Size(max=120) String evidenceRef) {}
     public record Profile(UUID userId, UUID verificationId, UUID accountId, String bank, String lastFour,
-                          boolean verified, boolean ready) {}
+                          boolean verified, boolean ready, String status, String rejectionReason) {}
+    public record Reject(@NotNull UUID verificationId, @NotNull UUID accountId, @NotBlank @Size(max=500) String reason) {}
     public record Evidence(String phone, String email, String holder, String number, String bank,
                            UUID verificationId, UUID accountId) {}
 
@@ -50,7 +52,7 @@ public class SellerService {
             on conflict(user_id) do update set phone_ciphertext=excluded.phone_ciphertext,
                 email_ciphertext=excluded.email_ciphertext,key_version=excluded.key_version,
                 verification_id=excluded.verification_id,requested_at=current_timestamp,
-                verified_at=null,verified_by=null,evidence_ref=null
+                verified_at=null,verified_by=null,evidence_ref=null,rejected_at=null,rejection_reason=null
             """,userId,phone.ciphertext(),email.ciphertext(),phone.keyVersion(),UUID.randomUUID());
         return profile(userId);
     }
@@ -62,6 +64,10 @@ public class SellerService {
         if (profile(userId).verificationId()==null) throw new BusinessException(ErrorCode.VALIDATION_ERROR,"판매자 정보를 먼저 등록해 주세요.");
         var number = cipher.encrypt(req.number());
         var holder = cipher.encrypt(req.holder().trim());
+        db.update("""
+            update seller_profiles set rejected_at=null,rejection_reason=null,verified_at=null,verified_by=null,
+                   requested_at=current_timestamp,evidence_ref=null where user_id=?
+            """,userId);
         db.update("update payout_accounts set retired_at=current_timestamp where seller_id=? and retired_at is null",userId);
         db.update("""
             insert into payout_accounts(id,seller_id,bank,account_ciphertext,holder_ciphertext,key_version,last_four,created_at)
@@ -74,7 +80,7 @@ public class SellerService {
     private void requireChangeAllowed(UUID userId) {
         if (Boolean.TRUE.equals(db.queryForObject("""
             select exists(select 1 from listings where seller_id=? and status in ('ACTIVE','RESERVED'))
-                or exists(select 1 from settlements where seller_id=? and status in ('SCHEDULED','RECOVERY_REQUIRED'))
+                or exists(select 1 from settlements where seller_id=? and (claimed_by is not null or status in ('SCHEDULED','RECOVERY_REQUIRED')))
                 or exists(select 1 from orders where seller_id=? and status in
                     ('PAYMENT_PENDING','PAID','SHIPPED','DELIVERED','REFUND_REQUESTED'))
             """,Boolean.class,userId,userId,userId))) {
@@ -85,12 +91,15 @@ public class SellerService {
     public Profile profile(UUID userId) {
         return db.query("""
             select p.user_id,p.verification_id,a.id,a.bank,a.last_four,p.verified_at is not null,
-                   p.verified_at is not null and a.verified_at is not null and u.status='ACTIVE'
+                   p.verified_at is not null and a.verified_at is not null and u.status='ACTIVE',
+                   case when p.rejected_at is not null then 'REJECTED' when a.id is null then 'ACCOUNT_REQUIRED'
+                        when p.verified_at is not null and a.verified_at is not null then 'APPROVED' else 'PENDING' end,
+                   p.rejection_reason
             from seller_profiles p join users u on u.id=p.user_id
             left join payout_accounts a on a.seller_id=p.user_id and a.retired_at is null where p.user_id=?
             """,(rs,n) -> new Profile(userId,rs.getObject(2,UUID.class),rs.getObject(3,UUID.class),rs.getString(4),
-                rs.getString(5),rs.getBoolean(6),rs.getBoolean(7)),userId).stream().findFirst()
-                .orElse(new Profile(userId,null,null,null,null,false,false));
+                rs.getString(5),rs.getBoolean(6),rs.getBoolean(7),rs.getString(8),rs.getString(9)),userId).stream().findFirst()
+                .orElse(new Profile(userId,null,null,null,null,false,false,"NOT_APPLIED",null));
     }
 
     public void requireReady(UUID sellerId) {
@@ -103,7 +112,7 @@ public class SellerService {
             select p.user_id,p.verification_id,a.id as account_id,a.bank,a.last_four,p.requested_at
             from seller_profiles p join payout_accounts a on a.seller_id=p.user_id and a.retired_at is null
             join users u on u.id=p.user_id and u.status='ACTIVE'
-            where p.verified_at is null or a.verified_at is null
+            where p.rejected_at is null and (p.verified_at is null or a.verified_at is null)
             order by p.requested_at,p.user_id limit 50 offset ?
             """, MarketAudit.offset(page));
     }
@@ -134,13 +143,43 @@ public class SellerService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         MarketAudit.changed(db.update("""
             update seller_profiles set verified_at=current_timestamp,verified_by=?,evidence_ref=?
-            where user_id=? and verification_id=?
+            where user_id=? and verification_id=? and verified_at is null and rejected_at is null
             """,actor,req.evidenceRef(),seller,req.verificationId()));
         MarketAudit.changed(db.update("""
             update payout_accounts set verified_at=current_timestamp,verified_by=?
             where seller_id=? and id=? and retired_at is null
             """,actor,seller,req.accountId()));
+        decision(actor,seller,req.verificationId(),req.accountId(),"APPROVED",null);
         audit.record(actor,"SELLER_VERIFY",seller,req.evidenceRef());
         return profile(seller);
+    }
+    @Transactional
+    public Profile reject(UUID actor, UUID seller, Reject req) {
+        if (actor.equals(seller)) throw new BusinessException(ErrorCode.FORBIDDEN);
+        users.requireActive(seller);
+        MarketAudit.changed(db.update("""
+            update seller_profiles set rejected_at=now(),rejection_reason=?
+            where user_id=? and verification_id=? and verified_at is null and rejected_at is null
+              and exists(select 1 from payout_accounts where id=? and seller_id=? and retired_at is null)
+            """,req.reason(),seller,req.verificationId(),req.accountId(),seller));
+        decision(actor,seller,req.verificationId(),req.accountId(),"REJECTED",req.reason());
+        audit.record(actor,"SELLER_REJECT",seller,req.reason());
+        return profile(seller);
+    }
+
+    private void decision(UUID actor, UUID seller, UUID verification, UUID account, String status, String reason) {
+        db.update("""
+            insert into seller_decisions(id,seller_id,verification_id,account_id,actor_id,decision,reason)
+            values(?,?,?,?,?,?,?)
+            """,UUID.randomUUID(),seller,verification,account,actor,status,reason);
+        notifications.send(new com.kant.cardhub.notification.application.NotificationCommand(seller,
+                com.kant.cardhub.notification.domain.NotificationType.SELLER_REVIEW,
+                "판매자 심사 결과가 도착했습니다.", "판매자 정보에서 결과를 확인해 주세요.",
+                "SELLER", seller, "seller-review:"+verification+":"+account));
+    }
+
+    public List<Map<String,Object>> history(UUID seller, int page) {
+        return db.queryForList("select * from seller_decisions where seller_id=? order by created_at desc,id limit 50 offset ?",
+                seller,MarketAudit.offset(page));
     }
 }

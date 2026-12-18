@@ -28,6 +28,11 @@ public class ListingImage {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
+    public enum Side { FRONT, BACK, EXTRA }
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    private Side side;
+    public Side getSide() { return side; }
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -40,6 +45,7 @@ public class ListingImage {
         this.uploadSessionId = Objects.requireNonNull(uploadSessionId);
         this.storageKey = Objects.requireNonNull(storageKey);
         this.sortOrder = sortOrder;
+        this.side = sortOrder == 0 ? Side.FRONT : sortOrder == 1 ? Side.BACK : Side.EXTRA;
         this.createdAt = Objects.requireNonNull(now);
     }
 

@@ -13,6 +13,13 @@ import java.util.UUID;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
 
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value="""
+        insert into terms_acceptances(user_id,terms_version,accepted_at) values (:id,:version,:accepted)
+        on conflict do nothing
+        """,nativeQuery=true)
+    void acceptTerms(UUID id, String version, java.time.Instant accepted);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select user from User user where user.id = :userId")
     java.util.Optional<User> findByIdForUpdate(@Param("userId") UUID userId);

@@ -55,6 +55,11 @@ public class MarketApplicationService {
     }
 
     @Transactional(readOnly = true)
+    public List<Trade> recentTrades(UUID variantId,int limit,String condition,String company,String grade,String label) {
+        return tradeRepository.recentMatching(variantId,condition,company,grade,label,PageRequest.of(0,Math.clamp(limit,1,100)));
+    }
+
+    @Transactional(readOnly = true)
     public List<Trade> recentTrades(UUID variantId, int limit) {
         return tradeRepository.findRecent(variantId, PageRequest.of(0, Math.max(1, Math.min(limit, 100))));
     }

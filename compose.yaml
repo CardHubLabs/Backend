@@ -49,6 +49,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-only-cardhub-jwt-secret-change-before-production}
       PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:-local-only-cardhub-pii-key-change-before-production}
       CARDHUB_WORKER_ENABLED: "true"
+      TCGGRAPH_ENABLED: ${TCGGRAPH_ENABLED:-false}
+      TCGGRAPH_API_KEY: ${TCGGRAPH_API_KEY:-}
+      TCGGRAPH_DELAY_MS: ${TCGGRAPH_DELAY_MS:-30000}
       SPRING_MAIN_WEB_APPLICATION_TYPE: none
     depends_on:
       postgres:

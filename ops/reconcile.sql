@@ -37,7 +37,11 @@ WITH issues(kind, target_id) AS (
     SELECT 'PAYOUT_RECEIPT_MISSING', s.id FROM settlements s
     WHERE s.status IN ('PAID','RECOVERY_REQUIRED','RECOVERED') AND NOT EXISTS (
         SELECT 1 FROM settlement_transactions t WHERE t.settlement_id=s.id
-            AND t.action='PAY' AND t.amount=s.amount AND t.reference=s.payout_ref)
+            AND t.action IN ('PAY','RECORD_TRANSFER') AND t.amount=s.amount AND t.reference=s.payout_ref)
+    UNION ALL
+    SELECT 'PAYOUT_CLAIM_PENDING', id FROM settlements WHERE claimed_at < now() - interval '1 hour'
+    UNION ALL
+    SELECT 'PROVIDER_DIFFERENCE', order_id FROM provider_differences
     UNION ALL
     SELECT 'PAYOUT_RECOVERY_REQUIRED', id FROM settlements WHERE status='RECOVERY_REQUIRED'
     UNION ALL

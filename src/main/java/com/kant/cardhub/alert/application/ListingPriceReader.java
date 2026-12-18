@@ -10,5 +10,7 @@ public interface ListingPriceReader {
 
     OptionalLong currentActiveLowestPrice(UUID cardVariantId);
 
+    OptionalLong currentActiveLowestPrice(UUID cardVariantId, String segment);
+
     java.util.Optional<UUID> activeListingVariant(UUID listingId);
 }

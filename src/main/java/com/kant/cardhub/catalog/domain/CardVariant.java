@@ -40,6 +40,17 @@ public class CardVariant {
     @Column(name = "english_variant_id")
     private UUID englishVariantId;
 
+    private boolean sellerDeclared;
+    public boolean isSellerDeclared() { return sellerDeclared; }
+
+    public CardVariant declaredEdition(CardLanguage edition, Instant now) {
+        if (language != CardLanguage.EN || edition == CardLanguage.EN) throw new IllegalArgumentException();
+        CardVariant result = create(cardId, edition, "EDITION-" + id, rarity, null, versionType, printType, true, now);
+        result.englishVariantId = id;
+        result.sellerDeclared = true;
+        return result;
+    }
+
     @Column(name = "effect", columnDefinition = "TEXT")
     private String effect;
 

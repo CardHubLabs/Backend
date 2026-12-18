@@ -117,6 +117,7 @@ public class ListingService {
     public ListingView.Detail detail(UUID listingId) {
         Listing listing = find(listingId);
         if (listing.isBlocked()
+                || (listing.getStatus()==ListingStatus.ACTIVE && listingRepository.paused(listing.getSellerId()))
                 || listing.getStatus() == ListingStatus.DELETED
                 || listing.getStatus() == ListingStatus.HIDDEN) {
             throw new BusinessException(ErrorCode.LISTING_NOT_FOUND);
@@ -137,14 +138,10 @@ public class ListingService {
     }
 
     @Transactional
-    public ListingView.Detail create(UUID sellerId, UUID cardVariantId, CardCondition condition, String description, long price, long shippingFee, List<UUID> uploads) {
-        return create(sellerId, cardVariantId, condition, null, description, price, shippingFee, uploads);
-    }
-
-    @Transactional
     public ListingView.Detail create(
             UUID sellerId,
-            UUID cardVariantId,
+            UUID englishVariantId,
+            com.kant.cardhub.catalog.domain.CardLanguage language,
             CardCondition condition,
             com.kant.cardhub.listing.domain.Grading grading,
             String description,
@@ -155,7 +152,7 @@ public class ListingService {
         requirePublication();
         activeUserLock.requireActive(sellerId);
         sellers.requireReady(sellerId);
-        catalogService.requireListable(cardVariantId);
+        UUID cardVariantId = catalogService.tradingEdition(englishVariantId, language);
         List<UploadView.Attachment> attachments = uploadService.attachUploads(sellerId, uploadSessionIds);
         Instant now = clock.instant();
         Listing listing = listingRepository.save(Listing.create(
@@ -168,8 +165,9 @@ public class ListingService {
             image.setThumbnailStorageKey(attachment.thumbnailStorageKey());
             images.add(image);
         }
+        checkCertificate(listing);
         imageRepository.saveAll(images);
-        eventPorts.forEach(port -> port.onPublished(
+        if (!listingRepository.paused(sellerId)) eventPorts.forEach(port -> port.onPublished(
                 listing.getId(), listing.getCardVariantId(), listing.getSellerId(), listing.getPrice()
         ));
         return toDetail(listing, images);
@@ -205,8 +203,9 @@ public class ListingService {
         }
         long previousPrice = listing.getPrice();
         listing.update(sellerId, condition, grading, description, price, shippingFee, clock.instant());
+        checkCertificate(listing);
         listingRepository.flush();
-        if (previousPrice != price) {
+        if (previousPrice != price && listing.isReservable() && !listingRepository.paused(sellerId)) {
             eventPorts.forEach(port -> port.onPriceChanged(
                     listing.getId(), listing.getCardVariantId(), listing.getSellerId(), previousPrice, price
             ));
@@ -231,8 +230,9 @@ public class ListingService {
         sellers.requireReady(sellerId);
         Listing listing = lockOwned(sellerId, listingId);
         listing.activate(sellerId, clock.instant());
+        checkCertificate(listing);
         listingRepository.flush();
-        eventPorts.forEach(port -> port.onPublished(
+        if (!listingRepository.paused(sellerId)) eventPorts.forEach(port -> port.onPublished(
                 listing.getId(), listing.getCardVariantId(), listing.getSellerId(), listing.getPrice()
         ));
         return toDetail(listing);
@@ -273,6 +273,14 @@ public class ListingService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
     }
 
+    private void checkCertificate(Listing listing) {
+        var grade = listing.getGrading();
+        if (grade == null || grade.getCertNumber() == null || !listing.isReservable()) return;
+        listingRepository.lockCertificate(grade.getCompany() + ":" + grade.getCertNumber());
+        if (listingRepository.certificateListed(grade.getCompany(), grade.getCertNumber(), listing.getId()))
+            throw new BusinessException(ErrorCode.CONFLICT, "이미 판매 중인 감정 인증번호입니다.");
+    }
+
     private void requirePublication() {
         if (!publicationEnabled) {
             throw new BusinessException(ErrorCode.BUSINESS_RULE_VIOLATION, "현재 매물 등록과 재공개가 중단되어 있습니다.");
@@ -284,13 +292,16 @@ public class ListingService {
     }
 
     private ListingView.Detail toDetail(Listing listing, List<ListingImage> images) {
+        var stats = listingRepository.sellerStats(listing.getSellerId());
         return new ListingView.Detail(
                 listing.getId(), listing.getSellerId(), listing.getCardVariantId(), listing.getCardCondition(),
                 listing.getDescription(), listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
                 listing.getModerationStatus(), listing.getEffectiveStatus(), listing.getBlockedAt(),
                 listing.getBlockedReason(),
                 images.stream().map(this::toImage).toList(), listing.getCreatedAt(), listing.getUpdatedAt(), listing.getGrading(),
-                catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId()), listing.getVersion()
+                catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId()),
+                stats==null?null:stats.getNickname(), stats==null?null:stats.getRating(),
+                stats==null?null:stats.getReviewCount(), stats==null?null:stats.getSales(), listing.getVersion()
         );
     }
 
@@ -312,6 +323,7 @@ public class ListingService {
                 publicListing == null ? null : publicListing.getSellerNickname(),
                 publicListing == null ? null : publicListing.getSellerRating(),
                 publicListing == null ? null : publicListing.getSellerReviewCount(),
+                publicListing == null ? null : publicListing.getSellerConfirmedSales(),
                 publicListing == null ? null : publicListing.getPhotoCount(),
                 listing.getDescription(), listing.getVersion()
         );
@@ -320,7 +332,7 @@ public class ListingService {
     private ListingView.Image toImage(ListingImage image) {
         return new ListingView.Image(
                 image.getId(), objectStorage.publicUrl(image.getStorageKey()), image.getSortOrder(),
-                objectStorage.publicUrl(image.getThumbnailStorageKey()==null?image.getStorageKey():image.getThumbnailStorageKey())
+                objectStorage.publicUrl(image.getThumbnailStorageKey()==null?image.getStorageKey():image.getThumbnailStorageKey()), image.getSide()
         );
     }
 

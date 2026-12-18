@@ -41,7 +41,11 @@ public class OrderController {
     private final OrderApplicationService orderService;
     private final OrderConfirmationService confirmationService;
 
-    public OrderController(OrderApplicationService orderService, OrderConfirmationService confirmationService) {
+    private final com.kant.cardhub.review.infrastructure.ReviewRepository reviews;
+
+    public OrderController(OrderApplicationService orderService, OrderConfirmationService confirmationService,
+                           com.kant.cardhub.review.infrastructure.ReviewRepository reviews) {
+        this.reviews = reviews;
         this.orderService = orderService;
         this.confirmationService = confirmationService;
     }
@@ -114,7 +118,7 @@ public class OrderController {
         OrderApplicationService.OrderDetail detail = orderService.getDetailForParticipant(actorId, orderId);
         return ApiResponse.success(OrderResponse.from(
                 detail.order(), detail.legacyShippingAddress(), detail.shippingAddress(),
-                detail.deliveryProjection()));
+                detail.deliveryProjection(), reviews.existsByOrderId(orderId)));
     }
 
     @GetMapping("/users/me/orders")
@@ -239,11 +243,12 @@ public class OrderController {
             @Schema(description = "기본 주소", example = "서울특별시 중구 세종대로 110")
             @NotBlank @Size(max = 500) String addressLine1,
             @Schema(description = "상세 주소", nullable = true, example = "10층")
-            @Size(max = 500) String addressLine2
+            @Size(max = 500) String addressLine2,
+            @Size(max = 200) String deliveryMemo
     ) {
-        ShippingAddressSnapshot toDomain() {
+        public ShippingAddressSnapshot toDomain() {
             return new ShippingAddressSnapshot(
-                    recipientName, phoneNumber, postalCode, addressLine1, addressLine2);
+                    recipientName, phoneNumber, postalCode, addressLine1, addressLine2, deliveryMemo);
         }
     }
 
@@ -260,14 +265,15 @@ public class OrderController {
             Long listPrice,
             String cardCondition,
             long shippingFee,
-            String primaryImageStorageKey
+            String primaryImageStorageKey,
+            String language, UUID englishVariantId, com.kant.cardhub.listing.domain.Grading grading
     ) {
         static OrderItemResponse from(OrderItem item) {
             return new OrderItemResponse(
                     item.getId(), item.getListingId(), item.getCardVariantId(),
                     item.getListingTitle(), item.getUnitPrice(), item.getSourceOfferId(), item.getListPrice(),
                     item.getCardConditionSnapshot(), item.getShippingFeeSnapshot(),
-                    item.getPrimaryImageStorageKey());
+                    item.getPrimaryImageStorageKey(), item.getLanguageSnapshot(), item.getEnglishVariantSnapshot(), item.getGrading());
         }
     }
 
@@ -299,17 +305,17 @@ public class OrderController {
             @Schema(description = "자동 구매확정 사전 알림 예정 시각(UTC)", nullable = true, example = "2026-09-08T03:15:00Z")
             Instant autoConfirmNoticeAt,
             boolean paymentInFlight, Instant shipBy, int feeBps, boolean disputeOpen,
-            List<OrderItemResponse> items
+            boolean reviewed, List<OrderItemResponse> items
     ) {
         static OrderResponse from(Order order) {
-            return from(order, null, null, null);
+            return from(order, null, null, null, false);
         }
 
         static OrderResponse from(
                 Order order,
                 String shippingAddress,
                 ShippingAddressSnapshot shippingAddressSnapshot,
-                OrderDeliveryProjectionPort.DeliveryProjection deliveryProjection
+                OrderDeliveryProjectionPort.DeliveryProjection deliveryProjection, boolean reviewed
         ) {
             FulfillmentStatus fulfillmentStatus = FulfillmentStatus.from(order.getStatus(), deliveryProjection);
             AutoConfirmationStatus autoStatus = order.isDisputeOpen() ? AutoConfirmationStatus.HOLD : AutoConfirmationStatus.from(order.getStatus(), deliveryProjection);
@@ -322,7 +328,7 @@ public class OrderController {
                     fulfillmentStatus, autoStatus,
                     deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_DELAY),
                     deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY),
-                    order.isPaymentInFlight(), order.getShipBy(), order.getFeeBps(), order.isDisputeOpen(),
+                    order.isPaymentInFlight(), order.getShipBy(), order.getFeeBps(), order.isDisputeOpen(), reviewed,
                     order.getItems().stream().map(OrderItemResponse::from).toList());
         }
     }

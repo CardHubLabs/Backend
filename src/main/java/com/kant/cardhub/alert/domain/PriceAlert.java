@@ -13,6 +13,17 @@ import java.util.UUID;
 @Table(name = "price_alerts")
 public class PriceAlert {
 
+    @Column(nullable=false,length=120)
+    private String segment = "*";
+
+    public String getSegment() { return segment; }
+
+    public PriceAlert forSegment(String segment) {
+        if (segment == null || segment.isBlank() || segment.length() > 120) throw new IllegalArgumentException();
+        this.segment = segment;
+        return this;
+    }
+
     public static final int DEFAULT_THRESHOLD_PERCENTAGE = 10;
 
     @Id

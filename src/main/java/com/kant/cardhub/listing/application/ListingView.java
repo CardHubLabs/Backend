@@ -15,7 +15,7 @@ public final class ListingView {
     private ListingView() {
     }
 
-    public record Image(UUID id, String url, int sortOrder, String thumbnailUrl) {}
+    public record Image(UUID id, String url, int sortOrder, String thumbnailUrl, com.kant.cardhub.listing.domain.ListingImage.Side side) {}
 
     @Schema(name = "ListingSummary", description = "목록용 매물 응답")
     public record Summary(
@@ -42,6 +42,7 @@ public final class ListingView {
             String sellerNickname,
             Double sellerRating,
             Long sellerReviewCount,
+            Long sellerConfirmedSales,
             Long photoCount,
             String description,
             long version
@@ -71,6 +72,7 @@ public final class ListingView {
             Instant updatedAt,
             com.kant.cardhub.listing.domain.Grading grading,
             CatalogView.VariantCard card,
+            String sellerNickname, Double sellerRating, Long sellerReviewCount, Long sellerConfirmedSales,
             long version
     ) {}
 

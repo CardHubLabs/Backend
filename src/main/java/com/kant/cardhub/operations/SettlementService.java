@@ -26,8 +26,8 @@ public class SettlementService {
 
     public record Receipt(@NotBlank @Pattern(regexp="[a-zA-Z0-9._:/-]{4,120}") String reference,
                           @Positive long amount, @NotNull UUID accountId) {}
-    public enum Action { HOLD, RELEASE, PAY, RECOVER }
-    private record Entry(UUID id, UUID order, UUID seller, UUID account, String state, long amount, String receipt) {}
+    public enum Action { CLAIM, CANCEL_CLAIM, RECORD_TRANSFER, HOLD, RELEASE, PAY, RECOVER }
+    private record Entry(UUID id, UUID order, UUID seller, UUID account, String state, long amount, String receipt, UUID claimant) {}
     public static long fee(long goods, int bps) {
         return BigDecimal.valueOf(goods).multiply(BigDecimal.valueOf(bps,4))
                 .setScale(0,RoundingMode.HALF_UP).longValueExact();
@@ -55,10 +55,11 @@ public class SettlementService {
     public List<Map<String,Object>> list(UUID seller, int page) {
         return db.queryForList("""
             select s.id,s.order_id,s.seller_id,s.account_id,s.goods,s.shipping,s.fee,s.amount,s.status,
+                   case when ?::uuid is null then s.claimed_by end as claimed_by,s.claimed_at,
                    s.paid_at,s.created_at,o.order_no,a.bank,a.last_four from settlements s join orders o on o.id=s.order_id
             left join payout_accounts a on a.id=s.account_id
             where (?::uuid is null or s.seller_id=?) order by s.created_at desc,s.id limit 50 offset ?
-            """,seller,seller,MarketAudit.offset(page));
+            """,seller,seller,seller,MarketAudit.offset(page));
     }
 
     public List<Map<String,Object>> history(UUID id) {
@@ -74,32 +75,50 @@ public class SettlementService {
         String status = db.queryForObject("select status from orders where id=? for update",String.class,orderId);
         Entry s = lock(orderId).orElseThrow();
         if (actor.equals(s.seller())) throw new BusinessException(ErrorCode.FORBIDDEN);
-        if (action == Action.PAY || action == Action.RECOVER) {
+        boolean paid = action == Action.PAY || action == Action.RECORD_TRANSFER;
+        if (paid || action == Action.RECOVER) {
             if (receipt==null || receipt.amount()!=s.amount() || !receipt.accountId().equals(s.account())) throw conflict();
-            if (action==Action.PAY && s.state().equals("PAID") && receipt.reference().equals(s.receipt())) return;
+            if (paid && s.state().equals("PAID") && receipt.reference().equals(s.receipt())) return;
         }
-        if (action != Action.HOLD && action != Action.RECOVER) {
+        if (action == Action.CLAIM || action == Action.RELEASE || action == Action.PAY) {
             audit.requireClear(orderId);
+            if (Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from provider_differences where order_id=?)",
+                    Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"PG 거래 내역과 일치하지 않아 정산할 수 없습니다.");
             if (!"CONFIRMED".equals(status)) throw conflict();
             sellers.requireReady(s.seller());
         }
         String ref = receipt == null ? null : receipt.reference();
         switch (action) {
+            case CLAIM -> {
+                if (!s.state().equals("SCHEDULED") || s.claimant()!=null
+                        || !sellers.profile(s.seller()).accountId().equals(s.account())) throw conflict();
+                db.update("update settlements set claimed_by=?,claimed_at=now(),updated_at=now() where id=?",actor,id);
+            }
+            case CANCEL_CLAIM -> {
+                // A human must confirm non-transfer with the bank. Claims never expire automatically.
+                if (s.claimant()==null || reason==null || reason.isBlank()) throw conflict();
+                db.update("update settlements set claimed_by=null,claimed_at=null,updated_at=now() where id=?",id);
+                update(id,"HELD");
+            }
+            case RECORD_TRANSFER -> {
+                // A dispute may have frozen the row while the bank was processing the transfer.
+                if (!s.state().equals("HELD") || !actor.equals(s.claimant())) throw conflict();
+                recordPayment(id,ref);
+            }
             case HOLD -> {
                 if (!s.state().equals("SCHEDULED")) throw conflict();
                 update(id,"HELD");
             }
             case RELEASE -> {
-                if (!s.state().equals("HELD")) throw conflict();
+                if (!s.state().equals("HELD") || s.claimant()!=null) throw conflict();
                 db.update("update settlements set account_id=? where id=?",sellers.profile(s.seller()).accountId(),id);
                 update(id,"SCHEDULED");
             }
             case PAY -> {
-                if (!s.state().equals("SCHEDULED") || !s.account().equals(sellers.profile(s.seller()).accountId()))
+                if (!actor.equals(s.claimant()) || !s.state().equals("SCHEDULED") || !s.account().equals(sellers.profile(s.seller()).accountId()))
                     throw conflict();
                 // This records an externally confirmed receipt. No funds are transferred by this endpoint.
-                db.update("update settlements set paid_at=current_timestamp,payout_ref=? where id=?",ref,id);
-                update(id,"PAID");
+                recordPayment(id,ref);
             }
             case RECOVER -> {
                 if (!s.state().equals("RECOVERY_REQUIRED") || !"REFUNDED".equals(status)) throw conflict();
@@ -109,6 +128,19 @@ public class SettlementService {
         history(id,actor,action.name(),s.amount(),ref,reason);
         audit.record(actor,"SETTLEMENT_"+action,id,reason==null?ref:reason);
         notice(s);
+    }
+
+    private void recordPayment(UUID id,String reference) {
+        db.update("update settlements set paid_at=now(),payout_ref=?,claimed_by=null,claimed_at=null where id=?",reference,id);
+        update(id,"PAID");
+    }
+
+    public void requireRefundable(UUID orderId) {
+        if (lock(orderId).filter(s -> s.claimant()!=null).isPresent())
+            throw new BusinessException(ErrorCode.CONFLICT,"송금 결과를 은행에서 확인한 뒤 지급 증빙 또는 미송금 확인을 등록해 주세요.");
+        if (Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from order_returns where order_id=? and status in ('REQUESTED','APPROVED','SHIPPED'))
+            """,Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"반품 절차가 진행 중입니다.");
     }
 
     @Transactional
@@ -133,7 +165,7 @@ public class SettlementService {
     private Optional<Entry> lock(UUID order) {
         return db.query("select * from settlements where order_id=? for update",(rs,n) -> new Entry(
             rs.getObject("id",UUID.class),order,rs.getObject("seller_id",UUID.class),rs.getObject("account_id",UUID.class),
-            rs.getString("status"),rs.getLong("amount"),rs.getString("payout_ref")),order).stream().findFirst();
+            rs.getString("status"),rs.getLong("amount"),rs.getString("payout_ref"),rs.getObject("claimed_by",UUID.class)),order).stream().findFirst();
     }
 
     private void update(UUID id,String state) {

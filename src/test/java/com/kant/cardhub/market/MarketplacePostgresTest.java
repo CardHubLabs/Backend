@@ -390,6 +390,12 @@ class MarketplacePostgresTest {
         String rawCondition = condition == null ? null : condition.name();
         var draft = new OrderItemDraft(listing.getId(), variant, "Card", price, 3000, null, rawCondition, null, grading);
         var order = orders.saveAndFlush(Order.create(buyer, seller, List.of(draft), "cipher", "test", occurredAt));
+        order.beginPayment(buyer,order.getTotalAmount(),occurredAt);
+        order.markPaid(occurredAt);
+        order.markShipped(seller,occurredAt);
+        order.markDelivered(occurredAt);
+        order.confirm(buyer,occurredAt);
+        orders.saveAndFlush(order);
         return trades.saveAndFlush(Trade.create(order.getId(), order.getItems().getFirst().getId(), listing.getId(),
                 variant, buyer, seller, price, occurredAt, rawCondition, grading));
     }

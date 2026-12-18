@@ -110,6 +110,17 @@ public class OperationsController {
         return ApiResponse.success(sellers.verify(actor,id,review));
     }
 
+    @PostMapping("/admin/sellers/{id}/reject")
+    public ApiResponse<SellerService.Profile> rejectSeller(@CurrentUserId UUID actor, @PathVariable UUID id,
+                                                          @Valid @RequestBody SellerService.Reject input) {
+        return ApiResponse.success(sellers.reject(actor,id,input));
+    }
+
+    @GetMapping("/admin/sellers/{id}/history")
+    public ApiResponse<List<Map<String,Object>>> decisions(@PathVariable UUID id, @RequestParam(defaultValue="0") int page) {
+        return ApiResponse.success(sellers.history(id,page));
+    }
+
     @GetMapping("/admin/settlements")
     public ApiResponse<List<Map<String,Object>>> ledger(@RequestParam(defaultValue="0") int page) {
         return ApiResponse.success(settlements.list(null,page));
@@ -118,6 +129,25 @@ public class OperationsController {
     @GetMapping("/admin/settlements/{id}/history")
     public ApiResponse<List<Map<String,Object>>> history(@PathVariable UUID id) {
         return ApiResponse.success(settlements.history(id));
+    }
+
+    @PostMapping("/admin/settlements/{id}/claim")
+    public ApiResponse<Void> claim(@CurrentUserId UUID actor, @PathVariable UUID id) {
+        settlements.change(actor,id,SettlementService.Action.CLAIM,null,null);
+        return ApiResponse.empty();
+    }
+
+    @PostMapping("/admin/settlements/{id}/cancel-claim")
+    public ApiResponse<Void> cancelClaim(@CurrentUserId UUID actor, @PathVariable UUID id, @RequestBody @Valid Reason input) {
+        settlements.change(actor,id,SettlementService.Action.CANCEL_CLAIM,null,input.reason());
+        return ApiResponse.empty();
+    }
+
+    @PostMapping("/admin/settlements/{id}/record-transfer")
+    public ApiResponse<Void> recordTransfer(@CurrentUserId UUID actor, @PathVariable UUID id,
+                                           @RequestBody @Valid SettlementService.Receipt receipt) {
+        settlements.change(actor,id,SettlementService.Action.RECORD_TRANSFER,receipt,null);
+        return ApiResponse.empty();
     }
 
     @PostMapping("/admin/settlements/{id}/pay")

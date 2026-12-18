@@ -15,7 +15,18 @@ import java.util.List;
 import java.util.UUID;
 
 public interface CardVariantRepository extends JpaRepository<CardVariant, UUID> {
+    @Query(value="""
+            select exists(select 1 from listings where card_variant_id=:id)
+                or exists(select 1 from external_printings where variant_id=:id)
+                or exists(select 1 from reference_prices where variant_id=:id)
+            """,nativeQuery=true)
+    boolean inUse(UUID id);
+
     List<CardVariant> findAllByCardIdOrderByLanguageAscVersionAsc(UUID cardId);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from CardVariant v where v.id=:id")
+    java.util.Optional<CardVariant> lockPrinting(UUID id);
+
     List<CardVariant> findAllByEnglishVariantId(UUID englishVariantId);
 
     @Query("""

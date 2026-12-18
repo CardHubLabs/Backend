@@ -19,9 +19,38 @@ import java.util.UUID;
 
 public interface ListingRepository extends JpaRepository<Listing, UUID> {
 
+    @Query("select u.shopPaused from User u where u.id=:seller")
+    boolean paused(UUID seller);
+
+    @Query(value="select 1 from pg_advisory_xact_lock(hashtextextended(:certificate,0))",nativeQuery=true)
+    int lockCertificate(String certificate);
+
+    @Query(value="""
+        select exists(select 1 from listings where grading_company=:company and grading_cert_number=:number
+            and status in ('ACTIVE','RESERVED') and id<>:excluded)
+        """, nativeQuery=true)
+    boolean certificateListed(String company, String number, UUID excluded);
+
+    interface SellerStats {
+        String getNickname();
+        Double getRating();
+        long getReviewCount();
+        long getSales();
+    }
+
+    @Query(value="""
+        select u.nickname as nickname,
+          (select avg(rating) from reviews where seller_id=u.id) as rating,
+          (select count(*) from reviews where seller_id=u.id) as "reviewCount",
+          (select count(*) from orders where seller_id=u.id and status='CONFIRMED') as sales
+        from users u where u.id=:seller
+        """,nativeQuery=true)
+    SellerStats sellerStats(UUID seller);
+
     String PUBLIC_SEARCH = """
             from Listing l where l.status = :status
               and l.moderationStatus = :moderationStatus
+              and exists (select u.id from User u where u.id=l.sellerId and not u.shopPaused and u.status=com.kant.cardhub.user.domain.UserStatus.ACTIVE)
               and (:cardVariantId is null or l.cardVariantId = :cardVariantId)
               and (:minPrice is null or l.price >= :minPrice)
               and (:maxPrice is null or l.price <= :maxPrice)
@@ -44,6 +73,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
                    (select u.nickname from User u where u.id = l.sellerId) as sellerNickname,
                    (select avg(r.rating) from Review r where r.sellerId = l.sellerId) as sellerRating,
                    (select count(r.id) from Review r where r.sellerId = l.sellerId) as sellerReviewCount,
+                   (select count(o.id) from CommerceOrder o where o.sellerId=l.sellerId and o.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED) as sellerConfirmedSales,
                    (select count(i.id) from ListingImage i where i.listingId = l.id) as photoCount
             """ + PUBLIC_SEARCH + """
             order by
@@ -80,6 +110,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
         String getSellerNickname();
         Double getSellerRating();
         long getSellerReviewCount();
+        long getSellerConfirmedSales();
         long getPhotoCount();
     }
 

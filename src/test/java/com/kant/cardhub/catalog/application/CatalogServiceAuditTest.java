@@ -101,6 +101,7 @@ class CatalogServiceAuditTest {
         when(gameRepository.findById(existingGame.getId())).thenReturn(Optional.of(existingGame));
         when(setRepository.findById(existingSet.getId())).thenReturn(Optional.of(existingSet));
         when(cardRepository.findById(existingCard.getId())).thenReturn(Optional.of(existingCard));
+        when(variantRepository.lockPrinting(existingVariant.getId())).thenReturn(Optional.of(existingVariant));
         when(variantRepository.findById(existingVariant.getId())).thenReturn(Optional.of(existingVariant));
 
         CatalogView.Game createdGame = service.createGame(

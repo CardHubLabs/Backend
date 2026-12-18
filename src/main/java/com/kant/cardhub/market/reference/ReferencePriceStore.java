@@ -29,13 +29,16 @@ public class ReferencePriceStore {
     }
     public void attempted(String provider) { metrics.counter("cardhub.reference_price.attempted","provider",provider).increment(); }
     public void put(UUID variant,String provider,String currency,String kind,String product,BigDecimal amount,Instant sourceUpdated) {
+        put(variant,provider,currency,kind,product,amount,sourceUpdated,"*");
+    }
+    public void put(UUID variant,String provider,String currency,String kind,String product,BigDecimal amount,Instant sourceUpdated,String segment) {
         if(amount==null||amount.signum()<=0||!List.of("USD","EUR").contains(currency)||product==null||product.isBlank()) return;
         jdbc.update("""
-            INSERT INTO reference_prices(variant_id,provider,currency,price_kind,product_id,amount,source_updated_at,fetched_at)
-            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(variant_id,provider,price_kind) DO UPDATE SET
+            INSERT INTO reference_prices(variant_id,provider,currency,price_kind,product_id,amount,source_updated_at,fetched_at,segment)
+            VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(variant_id,provider,price_kind,segment) DO UPDATE SET
             currency=EXCLUDED.currency,product_id=EXCLUDED.product_id,amount=EXCLUDED.amount,
             source_updated_at=EXCLUDED.source_updated_at,fetched_at=EXCLUDED.fetched_at
-            """,variant,provider,currency,kind,product,amount,sourceUpdated==null?null:Timestamp.from(sourceUpdated),Timestamp.from(clock.instant()));
+            """,variant,provider,currency,kind,product,amount,sourceUpdated==null?null:Timestamp.from(sourceUpdated),Timestamp.from(clock.instant()),segment);
         metrics.counter("cardhub.reference_price.matched","provider",provider).increment();
     }
     public void checked(UUID card) {
@@ -43,10 +46,11 @@ public class ReferencePriceStore {
     }
     public record Quote(String provider,String currency,String priceKind,String productId,BigDecimal amount,
             Instant sourceUpdatedAt,Instant fetchedAt,boolean stale,BigDecimal krwReference,LocalDate fxDate) {}
-    public List<Quote> get(UUID variant) {
+    public List<Quote> get(UUID variant) { return get(variant,"*"); }
+    public List<Quote> get(UUID variant,String segment) {
         return jdbc.query("""
             SELECT p.*,fx.krw_rate,fx.rate_date FROM reference_prices p LEFT JOIN fx_rates fx ON fx.currency=p.currency
-            WHERE variant_id=? ORDER BY provider,price_kind
+            WHERE variant_id=? AND segment=? ORDER BY provider,price_kind
             """,(rs,n)->{
                 Instant fetched=rs.getTimestamp("fetched_at").toInstant();
                 Instant source=rs.getTimestamp("source_updated_at")==null?null:rs.getTimestamp("source_updated_at").toInstant();
@@ -55,6 +59,6 @@ public class ReferencePriceStore {
                     source,fetched,fetched.isBefore(clock.instant().minus(Duration.ofDays(1)))
                         || source!=null&&source.isBefore(clock.instant().minus(Duration.ofDays(2))),
                     rate==null?null:amount.multiply(rate).setScale(0,RoundingMode.HALF_UP),rs.getObject("rate_date",LocalDate.class));
-            },variant);
+            },variant,segment);
     }
 }

@@ -71,15 +71,23 @@ public class MarketController {
     public ApiResponse<java.util.List<com.kant.cardhub.market.reference.ReferencePriceStore.Quote>> referencePrices(
             @PathVariable UUID variantId, @RequestParam(required=false) String gradingCompany, @RequestParam(required=false) String grade, @RequestParam(required=false) String label) {
         marketService.get(variantId);
-        return ApiResponse.success(gradingCompany == null && grade == null && label == null ? references.get(variantId) : java.util.List.of());
+        if (gradingCompany==null && grade==null && label==null) return ApiResponse.success(references.get(variantId));
+        validateComparison(null,gradingCompany,grade,label);
+        return ApiResponse.success(references.get(variantId,gradingCompany+":"+grade+":"+(label==null?"":label.trim())));
     }
 
     @GetMapping("/trades")
     public ApiResponse<List<TradeResponse>> recentTrades(
             @PathVariable UUID variantId,
-            @RequestParam(defaultValue = "20") int limit
+            @RequestParam(defaultValue = "20") int limit,
+            @RequestParam(required=false) String condition, @RequestParam(required=false) String gradingCompany,
+            @RequestParam(required=false) String grade, @RequestParam(required=false) String label
     ) {
-        return ApiResponse.success(marketService.recentTrades(variantId, limit).stream()
+        boolean selected = condition!=null || gradingCompany!=null || grade!=null || label!=null;
+        if (selected) validateComparison(condition,gradingCompany,grade,label);
+        var trades=selected ? marketService.recentTrades(variantId,limit,condition,gradingCompany,grade,label)
+                : marketService.recentTrades(variantId,limit);
+        return ApiResponse.success(trades.stream()
                 .map(TradeResponse::from).toList());
     }
 

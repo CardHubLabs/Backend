@@ -69,6 +69,28 @@ public class UploadService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "파일 내용이 이미지 형식과 일치하지 않습니다.");
         }
         session.verify(metadata.contentType(), metadata.fileSize(), clock.instant());
+        // Publish only a verified copy, outside the scope of the original presigned PUT.
+        String temporary = session.getStorageKey();
+        byte[] bytes = objectStorage.read(temporary);
+        if (bytes == null || bytes.length != session.getFileSize() || !hasValidSignature(session.getContentType(), bytes))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "업로드된 사진을 확인해 주세요.");
+        if (!"image/webp".equals(session.getContentType()) && !PhotoValidation.validImage(session.getContentType(),bytes))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "손상된 사진이거나 이미지 크기가 너무 큽니다.");
+        if ("image/webp".equals(session.getContentType()) && (bytes.length<20 ||
+                java.nio.ByteBuffer.wrap(bytes,4,4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt()!=bytes.length-8 ||
+                bytes[12]!='V' || bytes[13]!='P' || bytes[14]!='8' || (bytes[15]!=' ' && bytes[15]!='L' && bytes[15]!='X')))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,"WebP 파일을 확인해 주세요.");
+        String key = "listing-images/verified/" + UUID.randomUUID() + extensionFor(session.getContentType());
+        objectStorage.write(key, session.getContentType(), bytes);
+        session.verifiedObject(key, digest(bytes));
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    public void afterCompletion(int status) {
+                        objectStorage.delete(status == STATUS_COMMITTED ? temporary : key);
+                        if (status!=STATUS_COMMITTED && session.getThumbnailStorageKey()!=null)
+                            objectStorage.delete(session.getThumbnailStorageKey());
+                    }
+                });
         if(thumbnails!=null)session.setThumbnailStorageKey(thumbnails.create(session.getStorageKey()));
         return new UploadView.Completed(
                 session.getId(), session.getStorageKey(), objectStorage.publicUrl(session.getStorageKey()),
@@ -94,9 +116,12 @@ public class UploadService {
         }
         Instant now = clock.instant();
         List<UploadView.Attachment> attachments = new ArrayList<>(uploadSessionIds.size());
+        var hashes = new java.util.HashSet<String>();
         for (UUID id : uploadSessionIds) {
             UploadSession session = sessions.get(id);
             session.attach(ownerId, now);
+            if (session.getContentHash() == null || !hashes.add(session.getContentHash()))
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "서로 다른 실물 사진을 다시 올려 주세요.");
             attachments.add(new UploadView.Attachment(
                     session.getId(), session.getStorageKey(), objectStorage.publicUrl(session.getStorageKey()),session.getThumbnailStorageKey()
             ));
@@ -127,6 +152,14 @@ public class UploadService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "업로드 세션을 찾을 수 없습니다."));
         if (!session.getOwnerId().equals(ownerId)) throw new BusinessException(ErrorCode.FORBIDDEN);
         return session;
+    }
+
+    private static String digest(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private static void validate(String filename, String contentType, long fileSize) {
