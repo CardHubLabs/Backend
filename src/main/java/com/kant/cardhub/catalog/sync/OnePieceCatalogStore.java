@@ -44,7 +44,7 @@ public class OnePieceCatalogStore {
     }
 
     public boolean hasCompletedRun() {
-        Integer count = jdbc.queryForObject("SELECT count(*) FROM catalog_sync_runs WHERE source = ? AND status IN ('SUCCEEDED', 'REVIEW')", Integer.class, SOURCE);
+        Integer count = jdbc.queryForObject("SELECT count(*) FROM catalog_sync_runs WHERE source = ? AND includes_prices AND status IN ('SUCCEEDED', 'REVIEW')", Integer.class, SOURCE);
         return count != null && count > 0;
     }
 
@@ -123,17 +123,22 @@ public class OnePieceCatalogStore {
                         """, p.rarity(), p.image(), p.imageId(), p.effect(), p.attributes(), now, variant);
             }
             jdbc.update("UPDATE cards SET detail_status='READY', image_url=COALESCE(?,image_url),thumbnail_url=COALESCE(?,thumbnail_url) WHERE id=?",p.image(),p.image(),card);
-            if(prices.eligible(card)) {
-                var original=mapper.readTree(p.payload());
-                prices.attempted("OPTCG");
-                prices.put(quoteVariant,"OPTCG","USD","MARKET",p.key(),com.kant.cardhub.market.reference.ExternalPriceMapping.decimal(original.get("market_price")),com.kant.cardhub.market.reference.ExternalPriceMapping.instant(original.get("date_scraped")));
-                prices.checked(card);
+            // Every English printing already arrived in this snapshot. Do not wait for a second visit.
+            var original=mapper.readTree(p.payload());
+            prices.attempted("OPTCG");
+            var amount=com.kant.cardhub.market.reference.ExternalPriceMapping.decimal(original.get("market_price"));
+            if (amount!=null && amount.signum()>0 && "en".equalsIgnoreCase(original.path("language").asText("en"))) {
+                prices.put(quoteVariant,"OPTCG","USD","MARKET",p.key(),amount,
+                        com.kant.cardhub.market.reference.ExternalPriceMapping.onePieceDate(original.get("date_scraped")),"*","EN");
+            } else {
+                jdbc.update("DELETE FROM reference_prices WHERE variant_id=? AND provider='OPTCG'",quoteVariant);
             }
+            prices.checked(card);
             imported++;
         }
         jdbc.update("""
                 UPDATE catalog_sync_runs SET status = ?, finished_at = ?, fetched_count = ?, imported_count = ?,
-                    review_count = ?, error = ? WHERE id = ?
+                    review_count = ?, error = ?, includes_prices=true WHERE id = ?
                 """, reviewCount == 0 ? "SUCCEEDED" : "REVIEW", now(), snapshot.rows().size(), imported,
                 reviewCount, "Discovered " + snapshot.sets() + " sets and " + snapshot.decks() + " starter decks; source completeness and freshness are not guaranteed.", run);
         return imported;

@@ -27,6 +27,8 @@ import com.kant.cardhub.listing.domain.Grading;
 import com.kant.cardhub.order.api.OrderController.ShippingAddressRequest;
 import com.kant.cardhub.market.reference.PrintingPrices;
 import com.kant.cardhub.market.reference.ReferencePriceStore;
+import com.kant.cardhub.market.reference.VerifiedPrices;
+import com.kant.cardhub.market.reference.PriceGuide;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -44,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIfEnvironmentVariable(named="TEST_DB_URL", matches="jdbc:postgresql://(localhost|127[.]0[.]0[.]1):[0-9]+/[a-z_]+_test")
 class ReleasePostgresTest {
     @Autowired JdbcTemplate db;
+    @Autowired VerifiedPrices verified;
     @Autowired ShopController shop;
     @Autowired OperationsSearch search;
     @Autowired com.kant.cardhub.catalog.application.CatalogService catalog;
@@ -126,11 +129,20 @@ class ReleasePostgresTest {
         var operator = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                 .user(admin.toString()).roles("ADMIN");
         mvc.perform(get("/api/v1/users/me/seller")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/market/cards/"+ANCHOR+"/reference-prices/by-segment"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.variantId").value(ANCHOR.toString()))
+                .andExpect(jsonPath("$.data.segments").isArray());
+        var verify="/api/v1/admin/verified-prices/"+ANCHOR+"/editions/EN";
+        mvc.perform(put(verify).with(member).contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(verify).with(operator).contentType("application/json").content("""
+                {"gradingCompany":"PSA","grade":"10","amount":-100,"currency":"KRW","sourceName":"","priceDate":"2026-12-10"}
+                """)).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/users/me/seller").with(member)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.lastFour").value("7890"))
                 .andExpect(jsonPath("$.data.number").doesNotExist())
                 .andExpect(jsonPath("$.data.phone").doesNotExist());
-        for (String path : java.util.List.of("sellers","settlements","audit-logs","support")) {
+        for (String path : java.util.List.of("sellers","settlements","audit-logs","support","verified-prices/"+ANCHOR+"/editions/EN")) {
             mvc.perform(get("/api/v1/admin/"+path).with(member)).andExpect(status().isForbidden());
             mvc.perform(get("/api/v1/admin/"+path).with(operator)).andExpect(status().isOk());
         }
@@ -419,6 +431,39 @@ class ReleasePostgresTest {
         assertThat(state("select status from settlements where id=?",id)).isEqualTo("REVERSED");
     }
     @Test
+    void verifiedPricesStayInTheirEditionAndNeverBecomeSales() {
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            var today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
+            var before=market.market(ANCHOR,null,null,null,null).data().segments();
+            var input=new VerifiedPrices.Input(null,"PSA","10",null,new java.math.BigDecimal("57000"),
+                    "KRW","Verified sale",today.minusDays(8),null);
+            UUID ko=verified.save(admin,ANCHOR,CardLanguage.KO,input);
+            assertThat(ko).isNotEqualTo(ANCHOR);
+            var entries=verified.review(ANCHOR,CardLanguage.KO).entries();
+            assertThat(entries).hasSize(1);
+            assertThat(market.priceGuide(ANCHOR).data().segments()).isEmpty();
+            assertThat(market.priceGuide(ko).data().segments()).singleElement().satisfies(g->{
+                assertThat(g.key()).isEqualTo(new PriceGuide.Key(null,"PSA","10",null));
+                assertThat(g.quotes()).singleElement().satisfies(q->{
+                    assertThat(q.krwReference()).isEqualByComparingTo("57000");
+                    assertThat(q.sourceName()).isEqualTo("Verified sale");
+                    assertThat(q.stale()).isTrue();
+                });
+            });
+            verified.save(admin,ko,CardLanguage.KO,new VerifiedPrices.Input(null,"PSA","10",null,
+                    new java.math.BigDecimal("15.60"),"USD","Market",today,entries.getFirst().id()));
+            var corrected=verified.review(ko,CardLanguage.KO).entries().getFirst();
+            assertThat(corrected.amount()).isEqualByComparingTo("15.60");
+            verified.remove(admin,ko,corrected.id());
+            assertThat(market.priceGuide(ko).data().segments()).isEmpty();
+            assertThat(db.queryForObject("select count(*) from verified_reference_prices where variant_id=? and retired_at is not null",Integer.class,ko)).isEqualTo(2);
+            assertThat(db.queryForObject("select count(*) from admin_audit_logs where target_id=? and action like 'PRICE_%'",Integer.class,ko)).isEqualTo(3);
+            assertThat(market.market(ANCHOR,null,null,null,null).data().segments()).isEqualTo(before);
+        });
+    }
+
+    @Test
     void mappingMatchesProductLanguageGameAndOnlyExplicitGrades() {
         tx.executeWithoutResult(status -> {
             status.setRollbackOnly();
@@ -429,6 +474,8 @@ class ReleasePostgresTest {
                 {"data":{"id":"test_product","language":"en","game":"pokemon","gradedPrices":[
                 {"grader":"raw","grade":"ungraded","currency":"USD","price":1.23,"updatedAt":"2026-10-05T09:20:50Z"},
                 {"grader":"any","grade":"10","currency":"USD","price":4,"updatedAt":"2026-10-05T09:20:50Z"},
+                {"grader":"any","grade":"9","currency":"USD","price":3,"updatedAt":"2026-10-05T09:20:50Z"},
+                {"grader":"bgs","grade":"10","label":"Black","currency":"USD","price":60,"updatedAt":"2026-10-05T09:20:50Z"},
                 {"grader":"psa","grade":"10","currency":"USD","price":29.5,"updatedAt":"2026-10-05T09:20:50Z"}]}}
                 """;
             mappings.apply(target,json.readTree(source));
@@ -437,7 +484,10 @@ class ReleasePostgresTest {
             assertThat(references.get(ANCHOR,"PSA:10:")).singleElement()
                     .satisfies(p->assertThat(p.amount()).isEqualByComparingTo("29.5"));
             assertThat(references.get(ANCHOR,"PSA:9:")).isEmpty();
+            assertThat(references.get(ANCHOR,"BGS:10:")).isEmpty();
+            assertThat(references.get(ANCHOR,"BGS:10:Black")).hasSize(1);
             mappings.failed(target);
+            assertThat(market.priceGuide(ANCHOR).data().gradedStatus()).isEqualTo(PriceGuide.Status.FAILED);
             assertThat(references.get(ANCHOR,"PSA:10:")).hasSize(1);
             mappings.apply(target,json.readTree(source.replace("\"en\"","\"ja\"")));
             assertThat(references.get(ANCHOR,"PSA:10:")).isEmpty();

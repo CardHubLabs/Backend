@@ -67,11 +67,24 @@ public class TcgdexCatalogStore {
                  WHERE is_digital = false AND next_scan_at <= ? ORDER BY next_scan_at, language, source_id LIMIT 1
                 """, (rs, n) -> new Task(Kind.SET, rs.getString(1), rs.getString(2), rs.getInt(3)), now());
         if (!due.isEmpty()) return due.getFirst();
+        // Seed a bounded sample only after indexing. User-requested detail work always comes first.
+        jdbc.update("""
+                WITH sample AS (
+                  SELECT c.card_id FROM tcgdex_cards c JOIN tcgdex_sets s ON s.language=c.language AND s.source_id=c.set_source_id
+                  LEFT JOIN catalog_interest i ON i.card_id=c.card_id
+                  WHERE c.language='EN' AND NOT s.is_digital AND c.card_id IS NOT NULL
+                    AND EXISTS(SELECT 1 FROM tcgdex_control WHERE NOT pilot_started)
+                  ORDER BY i.viewed_at DESC NULLS LAST, c.source_id LIMIT 50
+                ), started AS (
+                  UPDATE tcgdex_control SET pilot_started=true WHERE NOT pilot_started AND (SELECT count(*) FROM sample)=50 RETURNING id
+                )
+                UPDATE tcgdex_cards SET price_priority=true WHERE EXISTS(SELECT 1 FROM started) AND card_id IN (SELECT card_id FROM sample)
+                """);
         due = jdbc.query("""
                 SELECT c.language, c.source_id, c.failures FROM tcgdex_cards c
                  JOIN tcgdex_sets s ON s.language = c.language AND s.source_id = c.set_source_id
                  WHERE s.is_digital = false AND c.next_fetch_at <= ? AND (
-                    c.requested = true
+                    c.requested = true OR c.price_priority
                     OR EXISTS(SELECT 1 FROM catalog_interest ci WHERE ci.card_id=c.card_id AND ci.viewed_at >= CURRENT_TIMESTAMP-interval '7 days')
                     OR EXISTS(SELECT 1 FROM card_variants v JOIN listings l ON l.card_variant_id=v.id WHERE v.card_id=c.card_id AND l.status='ACTIVE' AND l.moderation_status='CLEAR')
                     OR EXISTS(SELECT 1 FROM card_variants v JOIN favorites f ON f.card_variant_id=v.id WHERE v.card_id=c.card_id))
@@ -308,7 +321,11 @@ public class TcgdexCatalogStore {
                 jdbc.update("UPDATE card_variants SET rarity=COALESCE(?,rarity),image_url=COALESCE(?,image_url),game_attributes=?,source_image_id=?,updated_at=? WHERE id=?",
                     rarity,image==null?null:image+"/high.webp",evidence.toString(),id,now(),variant);
             }
-            if(eligible&&p.detail()!=null)com.kant.cardhub.market.reference.ExternalPriceMapping.pokemon(prices,variant,p.detail(),p.finish(),p.uniqueProductFinish(),p.foilBucketUnambiguous());
+            if (eligible) {
+                jdbc.update("DELETE FROM reference_prices WHERE variant_id=? AND provider IN ('CARDMARKET','TCGPLAYER')",variant);
+                if(p.detail()!=null && !p.key().startsWith("variant:"))
+                    com.kant.cardhub.market.reference.ExternalPriceMapping.pokemon(prices,variant,language,p.detail(),p.finish(),p.uniqueProductFinish(),p.foilBucketUnambiguous());
+            }
         }
         if(printings.isEmpty()){review(run,language+":"+id,"No unambiguous printings in source response",detail.toString());reviews++;}
         jdbc.update("UPDATE cards SET detail_status=?,image_url=COALESCE(?,image_url),thumbnail_url=COALESCE(?,thumbnail_url) WHERE id=?",
