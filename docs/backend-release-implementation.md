@@ -40,8 +40,8 @@
 기존 TCGdex·OPTCG 상품 연결과 ECB 환율을 유지했다. 언어별 공급 범위를 보완할 선택 연동으로 [TCGGraph 개별 인쇄본 API](https://tcggraph.com/docs/rest/get-card)와 [가격 필드](https://tcggraph.com/docs/prices)를 사용한다. 실제 계약, 상업적 표시 권한, 요금과 게임·언어별 수록 범위 확인이 선행되어야 한다.
 
 1. 운영자가 카드 게임, 카드 번호, 그림, 판형, 언어까지 상품 원문과 대조한다. `PUT /api/v1/admin/external-printings/{variantId}`에 `productId`와 `reason`을 보낸다. 판본이 없으면 `PUT /api/v1/admin/external-printings/{englishId}/editions/{language}`로 준비한다. 잘못된 연결은 `DELETE /api/v1/admin/external-printings/{variantId}`로 해당 공급자의 가격과 함께 해제한다.
-2. 워커에만 `CARDHUB_WORKER_ENABLED=true`, `TCGGRAPH_ENABLED=true`, `TCGGRAPH_API_KEY`를 공급한다. 연동 기본값은 꺼져 있다. `TCGGRAPH_DELAY_MS`는 기본 30000이다. 최근 7일 내 열람, 공개 매물, 관심 등록 중 하나가 있는 연결 상품을 한 번에 하나씩 가져온다.
-3. 응답의 상품 ID·게임·언어를 재검사한다. `gradedPrices`에서 금액이 양수이며 시점이 있는 USD 일반 카드와 PSA 등급만 반영한다. 감정사 미지정 등급을 PSA로 대체하지 않는다. 라벨이 필요한 세부 등급에 일반 PSA 값을 사용하지 않는다.
+2. 선택 연동 시 API와 워커에 `TCGGRAPH_ENABLED=true`를 설정하고 워커에만 `CARDHUB_WORKER_ENABLED=true`와 `TCGGRAPH_API_KEY`를 공급한다. 연동 기본값은 꺼져 있다. `TCGGRAPH_DELAY_MS`는 기본 30000이다. 최근 7일 내 열람, 공개 매물, 관심 등록, 포켓몬 우선 수집 지정 중 하나가 있는 연결 상품을 한 번에 하나씩 가져온다.
+3. 응답의 상품 ID·게임·언어를 재검사한다. `gradedPrices`에서 금액이 양수이며 시점이 있는 USD 일반 카드와 지원하는 감정사·등급이 명시된 가격을 반영한다. 감정사 미지정 등급을 PSA로 대체하지 않는다. 라벨이 필요한 세부 등급에 일반 PSA 값을 사용하지 않는다.
 4. 성공 시 12시간 후 다시 확인한다. 통신 오류는 기존 가격을 유지하고 1시간 후 재시도한다. 명시적인 불일치나 유효한 가격이 없는 응답은 해당 공급자의 가격을 비운다. `GET /api/v1/admin/external-printings`의 `lastError`에서 `FETCH_FAILED`, `IDENTITY_MISMATCH`, `NO_QUOTE`를 확인한다.
 5. 수집 후 24시간 또는 원천 갱신 후 48시간을 넘긴 값은 `stale=true`다. 환율이 없으면 환산액은 비어 있다. 외부 가격은 국내 실거래·자산·정산 계산에 사용하지 않는다.
 

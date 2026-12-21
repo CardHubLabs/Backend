@@ -57,11 +57,14 @@
 | `GET /market/cards/{v}` | `segments`에서 비교 가능한 상태를 고른다. `?condition=NEAR_MINT` 또는 `?gradingCompany=PSA&grade=10`을 보낸다. BGS Black Label 등은 `label`도 정확히 넣는다. |
 | `GET /market/cards/{v}/history` | 위 상태 조건을 붙인다. 한국 시간 기준 최근 90일의 일별 중앙값·거래 건수다. 거래가 없는 날짜를 0원으로 만들지 않는다. |
 | `GET /market/cards/{v}/trades?limit=20` | 같은 조건으로 최근 거래를 표시한다. 조건 생략 시 해당 언어의 모든 상태가 나온다. |
+| `GET /market/cards/{v}/reference-prices/by-segment` | 카드 상세와 판매 등록·수정에서 해당 판본의 구간별 자동·수동 참고가를 한 번에 받는다. [구간과 수집 상태](marketplace-data.md)를 참고한다. |
 | `GET /market/cards/{v}/reference-prices` | 일반 카드는 조건 없이, 감정 카드는 감정사·등급·라벨을 지정한다. `provider`, `currency`, `amount`, `sourceUpdatedAt`, `fetchedAt`, `stale`을 확인한다. `krwReference`와 `fxDate`가 있으면 환산액·환율일을 표시한다. |
 | `POST` 또는 `DELETE /favorites/card-variants/{v}` | 해당 판본의 관심 등록과 해제 |
 | `POST /price-alerts` | `{"cardVariantId":"40000000-0000-0000-0000-000000000042","condition":"NEAR_MINT","thresholdPercentage":10}`처럼 보낸다. 감정 카드에는 `condition` 대신 `gradingCompany`, `grade`, 선택 `label`을 넣는다. |
 
-국내 구매확정 실거래, 현재 판매 호가, 외부 참고가는 각각 별도로 표시한다. 외부 가격이 없으면 `[]`이고 계산할 수 없는 항목은 `null`이다. 다른 언어와 상태의 가격으로 대신하지 않는다. `stale`이면 갱신 지연을 알린다. 알림의 하락률은 1~99%이며 기본 10%다. 응답의 `segment`는 `*`, 일반 상태 코드 또는 `PSA:10:` 같은 구분값이다. 활성 알림은 최대 20개다.
+국내 구매확정 실거래, 현재 판매 호가, 외부 참고가는 각각 별도로 표시한다. [등급별 조회](reference-prices.md)에서 일치하는 가격이 없으면 `data.segments`는 빈 배열이다. 이때 `rawStatus`와 `gradedStatus`로 수집 상태를 안내한다. 기존 단일 구간 조회는 `data`가 빈 배열이다. 다른 언어·판본·등급의 가격으로 대신하지 않는다. `stale` 또는 수집 실패 시 직전 가격에 갱신 지연을 표시한다.
+
+가격 알림의 하락률은 1~99%이며 기본 10%다. 응답의 `segment`는 `*`, 일반 상태 코드 또는 `PSA:10:` 같은 구분값이다. 활성 알림은 최대 20개다.
 
 ## 3. 판매 등록과 수정
 

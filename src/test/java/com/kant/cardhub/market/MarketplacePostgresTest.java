@@ -267,7 +267,11 @@ class MarketplacePostgresTest {
             store.applyCard(run,lang,sourceId,client.card(lang,sourceId));
             var variants=catalog.card(id).variants();
             assertThat(variants).isNotEmpty();
-            assertThat(variants.stream().flatMap(v->prices.get(v.id()).stream()).toList()).isNotEmpty();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM reference_price_checks WHERE card_id=?",Integer.class,id)).isOne();
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM reference_prices p JOIN card_variants v ON v.id=p.variant_id
+                    WHERE v.card_id=? AND p.price_language IS DISTINCT FROM v.language
+                    """,Integer.class,id)).isZero();
             assertThat(variants).allMatch(v->v.effect()==null);
         }
     }
@@ -280,10 +284,28 @@ class MarketplacePostgresTest {
         var prepared=OnePieceSnapshot.prepare(snapshot,mapper);
         UUID run=onePiece.start();onePiece.apply(run,snapshot,prepared);
         UUID variant=jdbc.queryForObject("SELECT variant_id FROM catalog_source_variants WHERE source='OPTCG' AND source_key='set:OP-MARKET:OPTEST-001:OPTEST-001'",UUID.class);
-        assertThat(prices.get(variant)).isEmpty();
+        assertThat(market.priceGuide(variant).data().segments()).singleElement().satisfies(g->{
+            assertThat(g.key()).isEqualTo(new PriceGuide.Key(null,null,null,null));
+            assertThat(g.quotes()).singleElement().satisfies(q->assertThat(q.amount()).isEqualByComparingTo("2.23"));
+        });
+        assertThat(onePiece.hasCompletedRun()).isTrue();
+        assertThat(segments.get(variant)).isEmpty();
+        onePiece.fail(onePiece.start(),new RuntimeException("temporary"));
+        assertThat(market.priceGuide(variant).data().rawStatus()).isEqualTo(PriceGuide.Status.FAILED);
+        assertThat(market.priceGuide(variant).data().segments()).hasSize(1);
         catalog.variant(variant);
         onePiece.apply(onePiece.start(),snapshot,prepared);
         assertThat(prices.get(variant)).singleElement().satisfies(q->assertThat(q.amount()).isEqualByComparingTo("2.23"));
+        node.put("date_scraped","10/14/2025").put("market_price","3.75");
+        onePiece.apply(onePiece.start(),snapshot,OnePieceSnapshot.prepare(snapshot,mapper));
+        assertThat(market.priceGuide(variant).data().segments().getFirst().quotes()).singleElement().satisfies(q->{
+            assertThat(q.amount()).isEqualByComparingTo("3.75");
+            assertThat(q.sourceUpdatedAt()).isEqualTo(Instant.parse("2025-10-14T00:00:00Z"));
+            assertThat(q.stale()).isTrue();
+        });
+        node.put("date_scraped","02/30/2025");
+        onePiece.apply(onePiece.start(),snapshot,OnePieceSnapshot.prepare(snapshot,mapper));
+        assertThat(market.priceGuide(variant).data().segments()).isEmpty();
     }
 
     @Test
@@ -371,7 +393,20 @@ class MarketplacePostgresTest {
         tcg.put("unit","USD").put("updated",Instant.now().toString());tcg.putObject("normal").put("productId",999).put("marketPrice",99);
         tcg.putObject("reverse-holofoil").put("productId",123).put("marketPrice",2);
         var cm=pricing.putObject("cardmarket");cm.put("unit","EUR").put("idProduct",456).put("trend",1).put("trend-holo",3).put("updated",Instant.now().toString());
-        ExternalPriceMapping.pokemon(prices,VARIANT,printing,"REVERSE_HOLO",false,true);
+        ExternalPriceMapping.pokemon(prices,VARIANT,"EN",printing,"REVERSE_HOLO",false,true);
+        assertThat(market.priceGuide(VARIANT).data().segments()).isEmpty();
+        cm.put("language","ja");
+        ExternalPriceMapping.pokemon(prices,VARIANT,"EN",printing,"REVERSE_HOLO",false,true);
+        assertThat(market.priceGuide(VARIANT).data().segments()).isEmpty();
+        cm.put("language","en");
+        ExternalPriceMapping.pokemon(prices,VARIANT,"EN",printing,"REVERSE_HOLO",false,false);
+        assertThat(market.priceGuide(VARIANT).data().segments()).isEmpty();
+        ExternalPriceMapping.pokemon(prices,VARIANT,"EN",printing,"REVERSE_HOLO",false,true);
+        assertThat(market.priceGuide(VARIANT).data().segments()).singleElement().satisfies(g->
+                assertThat(g.quotes()).singleElement().satisfies(q->{
+                    assertThat(q.provider()).isEqualTo("CARDMARKET");
+                    assertThat(q.krwReference()).isNull();
+                }));
         assertThat(prices.get(VARIANT)).extracting(ReferencePriceStore.Quote::amount).containsExactlyInAnyOrder(new BigDecimal("2.000000"),new BigDecimal("3.000000"));
         assertThat(market.referencePrices(VARIANT,"PSA","10",null).data()).isEmpty();
         var fx=new EcbRateWorker(jdbc,Clock.systemUTC(),"http://unused");

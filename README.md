@@ -1,5 +1,7 @@
 # CardHub Backend
 
+[등급별 참고가 수집·조회·운영 변경 내역](docs/reference-prices.md)
+
 [출시 준비 백엔드 변경 내역](docs/backend-release-implementation.md) · [프론트 개발 인수인계](docs/frontend-integration-guide.md)
 
 [이전 백엔드 변경 내역과 신규 API 21개](docs/backend-changes-2027-02.md) · [2027년 2월 정식 출시 준비 현황과 검증 절차](docs/release-2027-02.md)
@@ -82,12 +84,11 @@ PostgreSQL ◀──────── Spring Boot Worker
 
 ## 로컬 실행
 
-아래 명령은 **구현 브랜치**를 기준으로 합니다. Docker와 Docker Compose가 필요합니다.
+Docker와 Docker Compose가 필요합니다. 아래는 처음 저장소를 내려받을 때의 예시입니다. 기존 작업 폴더에서는 설정을 유지한 채 `docker compose up --build`를 실행합니다.
 
 ```bash
 git clone https://github.com/CardHubLabs/Backend.git
 cd Backend
-git checkout feat/google-oauth-integration
 cp .env.example .env
 docker compose up --build
 ```
@@ -97,7 +98,7 @@ docker compose up --build
 - OpenAPI: `http://localhost:8080/v3/api-docs`
 - Swagger UI: `http://localhost:8080/swagger-ui/index.html`
 
-기본 Compose 설정은 로컬 프로필을 사용합니다. 실제 OAuth 로그인에는 별도 provider 자격증명과 `local,oauth` 프로필이 필요합니다. 환경변수는 [`.env.example`](https://github.com/CardHubLabs/Backend/blob/feat/google-oauth-integration/.env.example)과 [OAuth 설정 문서](https://github.com/CardHubLabs/Backend/blob/feat/google-oauth-integration/docs/google-oauth-integration.md)를 확인하세요.
+기본 Compose 설정은 로컬 프로필을 사용합니다. 실제 OAuth 로그인에는 별도 provider 자격증명과 `local,oauth` 프로필이 필요합니다. 환경변수는 [`.env.example`](.env.example)과 [OAuth 설정 문서](docs/google-oauth-integration.md)를 확인하세요.
 
 ## 테스트와 검증
 
@@ -116,6 +117,7 @@ API prefix는 `/api/v1`입니다. 주요 경로는 `/auth`, `/users/me`, `/catal
 - [원피스 영문 카드 동기화 및 운영](docs/one-piece-catalog-sync.md)
 - [포켓몬 영문·일문 카드 동기화 및 운영](docs/tcgdex-catalog-sync.md)
 - [거래용 카탈로그·감정 등급·국내 시세·해외 참고가](docs/marketplace-data.md)
+- [등급별 참고가 변경 내역, V032 적용과 API 검증](docs/reference-prices.md)
 - [개발 현황과 검증 결과](https://github.com/CardHubLabs/Backend/blob/feat/google-oauth-integration/docs/development-status-2026-09-02.md)
 - [Google OAuth 인증 흐름과 로컬 설정](https://github.com/CardHubLabs/Backend/blob/feat/google-oauth-integration/docs/google-oauth-integration.md)
 - [카카오 OAuth 연동과 로컬 검증](docs/kakao-oauth-integration.md)

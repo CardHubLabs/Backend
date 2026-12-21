@@ -5,6 +5,7 @@ import com.kant.cardhub.listing.domain.CardCondition;
 import com.kant.cardhub.listing.domain.Grading;
 import com.kant.cardhub.market.application.MarketApplicationService;
 import com.kant.cardhub.market.application.MarketSegments;
+import com.kant.cardhub.market.reference.PriceGuide;
 import com.kant.cardhub.trade.domain.Trade;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,7 +25,10 @@ public class MarketController {
     private final com.kant.cardhub.market.application.MarketSegments segments;
     private final com.kant.cardhub.market.reference.ReferencePriceStore references;
 
-    public MarketController(MarketApplicationService marketService, com.kant.cardhub.market.application.MarketSegments segments, com.kant.cardhub.market.reference.ReferencePriceStore references) {
+    private final PriceGuide guide;
+
+    public MarketController(MarketApplicationService marketService, MarketSegments segments, com.kant.cardhub.market.reference.ReferencePriceStore references, PriceGuide guide) {
+        this.guide = guide;
         this.marketService = marketService;
         this.segments = segments; this.references = references;
     }
@@ -65,6 +69,12 @@ public class MarketController {
         } else {
             Grading.validateGrade(company, grade);
         }
+    }
+
+    @GetMapping("/reference-prices/by-segment")
+    public ApiResponse<PriceGuide.Guide> priceGuide(@PathVariable UUID variantId) {
+        marketService.get(variantId);
+        return ApiResponse.success(guide.get(variantId));
     }
 
     @GetMapping("/reference-prices")

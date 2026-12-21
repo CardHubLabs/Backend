@@ -2,6 +2,7 @@ package com.kant.cardhub.market.reference;
 
 import com.kant.cardhub.common.error.BusinessException;
 import com.kant.cardhub.common.error.ErrorCode;
+import com.kant.cardhub.listing.domain.Grading;
 import com.kant.cardhub.operations.MarketAudit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -58,6 +59,7 @@ public class PrintingPrices {
                 where p.next_check<=now() and (
                     exists(select 1 from catalog_interest where card_id=coalesce(en.card_id,v.card_id)
                             and viewed_at>=now()-interval '7 days')
+                    or exists(select 1 from tcgdex_cards where card_id=coalesce(en.card_id,v.card_id) and price_priority)
                     or exists(select 1 from available_listings where card_variant_id=v.id)
                     or exists(select 1 from favorites where card_variant_id=v.id))
                 order by p.next_check,p.variant_id limit 1 for update of p skip locked
@@ -101,12 +103,19 @@ public class PrintingPrices {
             String grader=row.path("grader").asText("");
             String grade=row.path("grade").asText("");
             boolean raw="raw".equals(grader) && "ungraded".equals(grade);
-            if (!raw && !("psa".equals(grader) && grade.matches("([1-9]|10)"))) continue;
+            String company=grader.toUpperCase(Locale.ROOT);
+            String label=row.path("label").asText("").trim();
+            if (label.length()>50 || raw && !label.isEmpty()) continue;
+            if (!raw) {
+                // A pooled "any" grade has no matching grading company.
+                try { Grading.validateGrade(company,grade); }
+                catch (IllegalArgumentException unsupported) { continue; }
+            }
             if (!"USD".equals(row.path("currency").asText()) || !row.path("price").isNumber()) continue;
             BigDecimal amount=row.path("price").decimalValue();
             if (amount.signum()<=0 || !row.hasNonNull("updatedAt")) continue;
             prices.put(target.variant(),PROVIDER,"USD",raw?"UNGRADED":"GRADED",target.product(),amount,
-                    Instant.parse(row.path("updatedAt").asText()),raw?"*":"PSA:"+grade+":");
+                    Instant.parse(row.path("updatedAt").asText()),raw?"*":company+":"+grade+":"+label,target.language());
             count++;
         }
         db.update("""
