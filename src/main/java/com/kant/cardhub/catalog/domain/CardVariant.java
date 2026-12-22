@@ -36,6 +36,9 @@ public class CardVariant {
 
     @Column(name = "source_image_id", length = 255)
     private String sourceImageId;
+    @Column(name="source_name", insertable=false, updatable=false)
+    private String sourceName;
+    public String getSourceName() { return sourceName; }
 
     @Column(name = "english_variant_id")
     private UUID englishVariantId;

@@ -1,0 +1,34 @@
+// Build a self-contained dictionary with no card text, images or runtime dependency on Frontend.
+// Run from Backend with node ops/catalog-names.mjs ../Frontend when refreshing the dictionaries.
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const output = resolve("src/main/resources/catalog-names.tsv");
+process.chdir(resolve(process.argv[2] ?? "../Frontend"));
+const read = path => JSON.parse(readFileSync(path, "utf8"));
+const { pokemonKo, pokemonName } = await import(pathToFileURL(resolve("scripts/translate.mjs")));
+const names = new Map();
+function add(group, key, name) {
+  if (!key || !name || /[\r\n\t]/.test(key + name)) return;
+  const id = group + "\t" + key.toLowerCase();
+  names.set(id, names.has(id) && names.get(id) !== name ? null : name);
+}
+for (const [id, item] of Object.entries(read("scripts/optcg-ko.json"))) {
+  add("OP", id.replace(/-p\d+$/i, ""), item.name);
+}
+for (const [id, value] of Object.entries(read("scripts/ptcg-ko.json"))) {
+  add("JA", id, value.name);
+}
+for (const [id, meta] of Object.entries(read("scripts/ptcg-en-meta.json"))) {
+  const ko = pokemonKo(id);
+  // A species name alone or a single guessed trainer match is insufficient.
+  if (ko && meta.illustrator && ko.illustrator === meta.illustrator && pokemonName(meta.name) === ko.name) {
+    add("EN", id + "|" + meta.name, ko.name);
+  }
+}
+for (const [game, words] of Object.entries(read("lib/search-names.json"))) {
+  for (const [key, english] of Object.entries(words)) add(game, key, english);
+}
+const lines = [...names].filter(([, name]) => name).map(([id,name]) => id + "\t" + name).sort();
+writeFileSync(output, lines.join("\n") + "\n");
+console.log(lines.length + " verified names and search aliases");

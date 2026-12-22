@@ -21,7 +21,8 @@ public final class ExternalPriceMapping {
         JsonNode tcg=pricing.path("tcgplayer");
         String bucket=switch(finish){case "NORMAL"->"normal";case "HOLO"->"holofoil";case "REVERSE_HOLO"->"reverse-holofoil";default->null;};
         // Flags alone cannot identify edition+finish. Detailed stamps are retained but not used to invent prices.
-        if(bucket==null || printing.hasNonNull("stamps") || printing.hasNonNull("subtype")
+        if(bucket==null || printing.hasNonNull("stamp") || printing.hasNonNull("foil") || printing.hasNonNull("stamps")
+                || "generated".equals(printing.path("variantId").asText()) || printing.hasNonNull("subtype")
                 || !"standard".equals(printing.path("size").asText("standard"))) return;
         if ("EN".equals(language)) {
             JsonNode price=tcg.path(bucket);

@@ -40,7 +40,7 @@ public final class CatalogView {
             Long activeLowestAsk,
             String setNameKo,
             List<EditionAsk> activeAsks,
-            UUID editionVariantId
+            UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName
     ) {}
     public record Variant(
             UUID id,
@@ -55,7 +55,7 @@ public final class CatalogView {
             String sourceImageId,
             String effect,
             String gameAttributes,
-            String thumbnailUrl, boolean sellerDeclared, UUID englishVariantId
+            String thumbnailUrl, boolean sellerDeclared, UUID englishVariantId, String sourceName
     ) {}
     public record CardDetail(
             UUID id,
