@@ -22,6 +22,14 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
     @Query("select u.shopPaused from User u where u.id=:seller")
     boolean paused(UUID seller);
 
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically=true)
+    @Query(value="""
+        insert into paused_listing_events(listing_id,previous_price) values(:id,:previous)
+        on conflict(listing_id) do update set previous_price=case
+            when excluded.previous_price is null then null else paused_listing_events.previous_price end
+        """,nativeQuery=true)
+    int deferNotification(UUID id,Long previous);
+
     @Query(value="select 1 from pg_advisory_xact_lock(hashtextextended(:certificate,0))",nativeQuery=true)
     int lockCertificate(String certificate);
 
@@ -122,7 +130,48 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
         long getPhotoCount();
     }
 
-    Page<Listing> findAllBySellerIdAndStatusNot(UUID sellerId, ListingStatus excludedStatus, Pageable pageable);
+    interface SellerListing {
+        UUID getId();
+        long getPendingOfferCount();
+        Long getMedian30d();
+        long getVolume30d();
+    }
+
+    String OWN_FILTER = """
+        from listings l join card_variants v on v.id=l.card_variant_id
+        join cards c on c.id=v.card_id join card_sets s on s.id=c.card_set_id
+        where l.seller_id=:seller and l.status<>'DELETED'
+          and (:state='' or :state=case when l.moderation_status='BLOCKED' then 'BLOCKED' else l.status end)
+          and (:q='' or cardhub_matches(:q,concat_ws(' ',c.name,c.name_ko,c.name_en,c.name_ja,
+                  c.card_number,s.name,l.grading_company,l.grading_grade,l.grading_cert_number)))
+        """;
+
+    @Query(value = """
+        with own as (select l.*
+        """+OWN_FILTER+"""
+        )
+        select l.id, o.pending as "pendingOfferCount", p.median as "median30d", p.volume as "volume30d"
+        from own l
+        cross join lateral (
+            select count(*) as pending from offers f where f.listing_id=l.id
+                and f.status='PENDING' and f.expires_at>now()
+        ) o
+        cross join lateral (
+            select round(cast(percentile_cont(0.5) within group (order by t.price) as numeric)) as median,
+                   count(*) as volume from public_trades t where t.card_variant_id=l.card_variant_id
+              and t.occurred_at between now()-interval '30 days' and now()
+              and t.card_condition is not distinct from l.card_condition
+              and t.grading_company is not distinct from l.grading_company
+              and t.grading_grade is not distinct from l.grading_grade
+              and t.grading_label is not distinct from l.grading_label
+        ) p
+        order by case when :sort='gap' then abs(l.price-p.median) end desc nulls last,
+                 case when :sort='offers' then o.pending end desc,
+                 case when :sort='price-desc' then l.price end desc,
+                 case when :sort='price-asc' then l.price end,
+                 l.created_at desc,l.id
+        """,countQuery="select count(*) "+OWN_FILTER,nativeQuery=true)
+    Page<SellerListing> myListings(UUID seller,String state,String q,String sort,Pageable pageable);
 
     List<Listing> findAllByIdInOrderByIdAsc(List<UUID> ids);
 

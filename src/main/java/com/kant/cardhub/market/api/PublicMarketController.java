@@ -5,6 +5,10 @@ import com.kant.cardhub.common.api.ApiResponse;
 import com.kant.cardhub.market.application.PublicMarketRead;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import com.kant.cardhub.market.application.MarketSegments;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -15,7 +19,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class PublicMarketController {
     private final PublicMarketRead market;
 
-    public PublicMarketController(PublicMarketRead market) {
+    private final MarketSegments segments;
+
+    @GetMapping("/cards/batch")
+    public ApiResponse<Map<UUID,List<MarketSegments.Segment>>> batch(@RequestParam List<UUID> variantIds) {
+        return ApiResponse.success(segments.batch(variantIds));
+    }
+
+    public PublicMarketController(PublicMarketRead market,MarketSegments segments) {
+        this.segments=segments;
         this.market = market;
     }
 

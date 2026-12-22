@@ -56,6 +56,7 @@ class ReleasePostgresTest {
     @Autowired CaseController cases;
     @Autowired CollectionService collection;
     @Autowired ReconciliationService reconciliation;
+    @Autowired com.kant.cardhub.market.application.MarketSegments segments;
     @Autowired PrintingPrices mappings;
     @Autowired ReferencePriceStore references;
     @Autowired tools.jackson.databind.ObjectMapper json;
@@ -134,6 +135,16 @@ class ReleasePostgresTest {
         mvc.perform(get("/api/v1/market/cards/"+ANCHOR+"/reference-prices/by-segment"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.variantId").value(ANCHOR.toString()))
                 .andExpect(jsonPath("$.data.segments").isArray());
+        var order=draft(null);
+        var pathOrder="/api/v1/admin/orders/"+order.getId();
+        mvc.perform(get(pathOrder).with(member)).andExpect(status().isForbidden());
+        mvc.perform(get(pathOrder).with(operator)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.order.orderNo").value(order.getOrderNo()))
+                .andExpect(jsonPath("$.data.order.shippingAddress").doesNotExist())
+                .andExpect(jsonPath("$.data.order.shippingAddressSnapshot").doesNotExist());
+        mvc.perform(get("/api/v1/market/cards/batch?variantIds="+ANCHOR)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/users/me/listings?status=BAD").with(member)).andExpect(status().isBadRequest());
+        orders.cancel(buyer,order.getId());
         var verify="/api/v1/admin/verified-prices/"+ANCHOR+"/editions/EN";
         mvc.perform(put(verify).with(member).contentType("application/json").content("{}"))
                 .andExpect(status().isForbidden());
@@ -244,8 +255,15 @@ class ReleasePostgresTest {
     @Test
     void quoteSurvivesCancellationAndIsConsumedOnceOnApproval() {
         var offer = offers.create(buyer,listing,8000);
+        var mine=listings.mine(seller,com.kant.cardhub.listing.domain.ListingEffectiveStatus.ACTIVE,
+                "4/102","offers",0,1);
+        assertThat(mine.items().getFirst().pendingOfferCount()).isOne();
+        assertThat(mine.totalElements()).isOne();
         offers.respond(seller,offer.id(),OfferDecision.COUNTER,8500L);
         offers.respond(buyer,offer.id(),OfferDecision.ACCEPT,null);
+        assertThat(db.queryForObject("""
+            select message from notifications where reference_id=? and user_id=? and type='OFFER_REPLY'
+            """,String.class,offer.id(),seller)).contains("역제안을 수락","8,500원").doesNotContain("주문해 주세요");
         assertThatThrownBy(() -> listings.hide(seller,listing)).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> listings.update(seller,listing,CardCondition.NEAR_MINT,null,null,11000,3000,0L))
                 .isInstanceOf(BusinessException.class);
@@ -416,6 +434,10 @@ class ReleasePostgresTest {
         assertThat(second.cardVariantId()).isEqualTo(ja.cardVariantId());
         var alert=alerts.createForVariant(buyer,ja.cardVariantId(),10,"PSA:10:");
         assertThat(alert.getBaselinePrice()).isEqualTo(25000);
+        var batch=segments.batch(List.of(ko.cardVariantId(),ja.cardVariantId()));
+        assertThat(batch.get(ja.cardVariantId())).isEqualTo(segments.get(ja.cardVariantId()));
+        assertThat(batch.get(ko.cardVariantId())).isEqualTo(segments.get(ko.cardVariantId()));
+        assertThatThrownBy(()->segments.batch(java.util.Collections.nCopies(51,ANCHOR))).isInstanceOf(IllegalArgumentException.class);
         assertThat(alerts.evaluateVariant(ja.cardVariantId())).isZero();
         assertThat(shop.psa("pokemon",0,24).data().items()).extracting(ShopController.PsaCard::englishVariantId)
                 .contains(ANCHOR);
@@ -424,6 +446,10 @@ class ReleasePostgresTest {
         shop.update(seller,new ShopController.Settings("상점",true,"휴가"));
         assertThat(shop.listings(seller,null,"","recent",0,24).data().items()).isEmpty();
         assertThatThrownBy(()->draft(null)).isInstanceOf(BusinessException.class);
+        listings.update(seller,listing,CardCondition.NEAR_MINT,null,null,7500,3000,0L);
+        assertThat(state("select previous_price from paused_listing_events where listing_id=?",listing)).isEqualTo("10000");
+        shop.update(seller,new ShopController.Settings("상점",false,null));
+        assertThat(state("select count(*) from paused_listing_events where listing_id=?",listing)).isEqualTo("0");
     }
 
     @Test
@@ -525,6 +551,11 @@ class ReleasePostgresTest {
         assertThatThrownBy(()->cases.disputeReturn(admin,ticket,new CaseController.Intervention("증빙 없음",UUID.randomUUID())))
                 .isInstanceOf(BusinessException.class);
         cases.disputeReturn(admin,ticket,issue);
+        cases.reply(seller,ticket,new OperationsController.Reply("반송 검토 요청"));
+        assertThat(cases.thread(buyer,ticket).data().messages().getFirst().get("actor_role")).isEqualTo("SELLER");
+        assertThat(cases.thread(buyer,ticket).data().orderNo()).isEqualTo(order.getOrderNo());
+        assertThat(orderApi.detail(seller,order.getId()).data().returnStatus()).isEqualTo("DISPUTED");
+        assertThat(orderApi.purchases(buyer,0,20).data().getFirst().openTicketId()).isEqualTo(ticket);
         assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"검토 중")).isInstanceOf(BusinessException.class);
         assertThatThrownBy(()->support.resolve(admin,ticket,"종결")).isInstanceOf(BusinessException.class);
         cases.correctTracking(admin,ticket,new CaseController.Correction(

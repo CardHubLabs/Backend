@@ -12,7 +12,10 @@ public class CommerceNotificationAdapter implements CommerceEventPort {
 
     private final NotificationService notificationService;
 
-    public CommerceNotificationAdapter(NotificationService notificationService) {
+    private final org.springframework.jdbc.core.JdbcTemplate db;
+
+    public CommerceNotificationAdapter(NotificationService notificationService,org.springframework.jdbc.core.JdbcTemplate db) {
+        this.db=db;
         this.notificationService = notificationService;
     }
 
@@ -23,11 +26,20 @@ public class CommerceNotificationAdapter implements CommerceEventPort {
                 event.recipientId(),
                 type,
                 title(type),
-                message(type),
+                orderSummary(event)+" · "+message(type),
                 "ORDER",
                 event.orderId(),
                 event.dedupeKey()
         ));
+    }
+
+    private String orderSummary(CommerceEvent event) {
+        return db.query("""
+            select left(min(i.listing_title),100),count(*),o.total_amount from orders o
+            join order_items i on i.order_id=o.id where o.id=? group by o.id
+            """,(r,n)->r.getString(1)+(r.getInt(2)>1?" 외 "+(r.getInt(2)-1)+"장":"")
+                +String.format(java.util.Locale.KOREA," · %,d원",r.getLong(3)),event.orderId())
+                .stream().findFirst().orElse("주문 내역");
     }
 
     private String title(NotificationType type) {

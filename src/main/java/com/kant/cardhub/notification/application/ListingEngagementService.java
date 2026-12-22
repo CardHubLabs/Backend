@@ -27,6 +27,22 @@ public class ListingEngagementService {
     }
 
     @Transactional
+    public void resume(UUID seller) {
+        var rows=jdbcTemplate.queryForList("""
+            delete from paused_listing_events e using listings l where l.id=e.listing_id and l.seller_id=?
+            returning l.id,l.card_variant_id,l.status,l.moderation_status,l.price,e.previous_price
+            """,seller);
+        for (var row:rows) {
+            if (!"ACTIVE".equals(row.get("status")) || !"CLEAR".equals(row.get("moderation_status"))) continue;
+            UUID listing=(UUID)row.get("id"), variant=(UUID)row.get("card_variant_id");
+            long price=((Number)row.get("price")).longValue();
+            var old=(Number)row.get("previous_price");
+            if (old==null) onPublished(listing,variant,seller,price);
+            else if (old.longValue()!=price) onPriceChanged(listing,variant,seller,old.longValue(),price);
+        }
+    }
+
+    @Transactional
     public void onPublished(UUID listingId, UUID variantId, UUID sellerId, long price) {
         notifyVariantFollowers(listingId, variantId, sellerId);
         priceAlertService.evaluateVariant(variantId);

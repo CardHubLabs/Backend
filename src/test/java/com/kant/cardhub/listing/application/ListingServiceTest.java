@@ -132,15 +132,15 @@ class ListingServiceTest {
                 null, 10_000, 3_000, NOW.minusSeconds(1)
         );
         listing.block(UUID.randomUUID(), "관리자 차단", NOW);
-        when(listingRepository.findAllBySellerIdAndStatusNot(
-                org.mockito.ArgumentMatchers.eq(sellerId),
-                org.mockito.ArgumentMatchers.eq(ListingStatus.DELETED),
-                any(Pageable.class)
-        )).thenReturn(new PageImpl<>(List.of(listing)));
+        var row=org.mockito.Mockito.mock(ListingRepository.SellerListing.class);
+        when(row.getId()).thenReturn(listing.getId());
+        when(listingRepository.myListings(sellerId,"","","recent",org.springframework.data.domain.PageRequest.of(0,20)))
+                .thenReturn(new PageImpl<>(List.of(row)));
+        when(listingRepository.findAllById(List.of(listing.getId()))).thenReturn(List.of(listing));
         when(imageRepository.findAllByListingIdInOrderByListingIdAscSortOrderAsc(List.of(listing.getId())))
                 .thenReturn(List.of());
 
-        ListingView.Summary result = service.mine(sellerId, 0, 20).items().getFirst();
+        ListingView.Summary result = service.mine(sellerId,null,"","recent",0,20).items().getFirst();
 
         assertThat(result.status()).isEqualTo(ListingStatus.HIDDEN);
         assertThat(result.moderationStatus()).isEqualTo(ListingModerationStatus.BLOCKED);

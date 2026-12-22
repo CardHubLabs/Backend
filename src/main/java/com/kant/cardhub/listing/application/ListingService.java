@@ -107,7 +107,7 @@ public class ListingService {
         var cards = catalogService.cardsForVariants(listings.stream().map(Listing::getCardVariantId).distinct().toList());
         var items = rows.stream().map(row -> {
             Listing listing = row.getListing();
-            return toSummary(listing, images.get(listing.getId()), cards.get(listing.getCardVariantId()), row);
+            return toSummary(listing, images.get(listing.getId()), cards.get(listing.getCardVariantId()), row,null);
         }).toList();
         return new ListingView.Page<>(
                 items, result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()
@@ -125,16 +125,22 @@ public class ListingService {
         return toDetail(listing);
     }
 
-    public ListingView.Page<ListingView.Summary> mine(UUID sellerId, int page, int size) {
-        var result = listingRepository.findAllBySellerIdAndStatusNot(
-                sellerId,
-                ListingStatus.DELETED,
-                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
-        );
-        return new ListingView.Page<>(
-                summaries(result.getContent()),
-                result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()
-        );
+    public ListingView.Page<ListingView.Summary> mine(UUID sellerId,
+            com.kant.cardhub.listing.domain.ListingEffectiveStatus status,String q,String sort,int page,int size) {
+        if (!List.of("recent","gap","offers","price-desc","price-asc").contains(sort))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        var result=listingRepository.myListings(sellerId,status==null?"":status.name(),q.trim(),sort,PageRequest.of(page,size));
+        var ids=result.stream().map(ListingRepository.SellerListing::getId).toList();
+        var byId=listingRepository.findAllById(ids).stream().collect(
+                java.util.stream.Collectors.toMap(Listing::getId,java.util.function.Function.identity()));
+        var listings=ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+        var images=primaryImages(listings);
+        var cards=catalogService.cardsForVariants(listings.stream().map(Listing::getCardVariantId).distinct().toList());
+        var items=result.stream().filter(row->byId.containsKey(row.getId())).map(row->{
+            var listing=byId.get(row.getId());
+            return toSummary(listing,images.get(row.getId()),cards.get(listing.getCardVariantId()),null,row);
+        }).toList();
+        return new ListingView.Page<>(items,page,size,result.getTotalElements(),result.getTotalPages());
     }
 
     @Transactional
@@ -167,7 +173,8 @@ public class ListingService {
         }
         checkCertificate(listing);
         imageRepository.saveAll(images);
-        if (!listingRepository.paused(sellerId)) eventPorts.forEach(port -> port.onPublished(
+        if (listingRepository.paused(sellerId)) listingRepository.deferNotification(listing.getId(),null);
+        else eventPorts.forEach(port -> port.onPublished(
                 listing.getId(), listing.getCardVariantId(), listing.getSellerId(), listing.getPrice()
         ));
         return toDetail(listing, images);
@@ -205,8 +212,9 @@ public class ListingService {
         listing.update(sellerId, condition, grading, description, price, shippingFee, clock.instant());
         checkCertificate(listing);
         listingRepository.flush();
-        if (previousPrice != price && listing.isReservable() && !listingRepository.paused(sellerId)) {
-            eventPorts.forEach(port -> port.onPriceChanged(
+        if (previousPrice != price && listing.isReservable()) {
+            if (listingRepository.paused(sellerId)) listingRepository.deferNotification(listing.getId(),previousPrice);
+            else eventPorts.forEach(port -> port.onPriceChanged(
                     listing.getId(), listing.getCardVariantId(), listing.getSellerId(), previousPrice, price
             ));
         }
@@ -232,7 +240,8 @@ public class ListingService {
         listing.activate(sellerId, clock.instant());
         checkCertificate(listing);
         listingRepository.flush();
-        if (!listingRepository.paused(sellerId)) eventPorts.forEach(port -> port.onPublished(
+        if (listingRepository.paused(sellerId)) listingRepository.deferNotification(listing.getId(),null);
+        else eventPorts.forEach(port -> port.onPublished(
                 listing.getId(), listing.getCardVariantId(), listing.getSellerId(), listing.getPrice()
         ));
         return toDetail(listing);
@@ -306,14 +315,9 @@ public class ListingService {
         );
     }
 
-    private List<ListingView.Summary> summaries(List<Listing> listings) {
-        var images = primaryImages(listings);
-        var cards = catalogService.cardsForVariants(listings.stream().map(Listing::getCardVariantId).distinct().toList());
-        return listings.stream().map(listing -> toSummary(listing, images.get(listing.getId()), cards.get(listing.getCardVariantId()), null)).toList();
-    }
 
     private ListingView.Summary toSummary(Listing listing, ListingImage primaryImage, CatalogView.VariantCard card,
-                                          ListingRepository.PublicListing publicListing) {
+                                          ListingRepository.PublicListing publicListing, ListingRepository.SellerListing own) {
         return new ListingView.Summary(
                 listing.getId(), listing.getSellerId(), listing.getCardVariantId(), listing.getCardCondition(),
                 listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
@@ -326,7 +330,8 @@ public class ListingService {
                 publicListing == null ? null : publicListing.getSellerReviewCount(),
                 publicListing == null ? null : publicListing.getSellerConfirmedSales(),
                 publicListing == null ? null : publicListing.getPhotoCount(),
-                listing.getDescription(), listing.getVersion()
+                listing.getDescription(), listing.getVersion(),
+                own==null?null:own.getPendingOfferCount(),own==null?null:own.getMedian30d(),own==null?null:own.getVolume30d()
         );
     }
 

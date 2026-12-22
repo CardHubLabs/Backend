@@ -97,10 +97,13 @@ public class ListingController {
     )
     public ApiResponse<ListingView.Page<ListingView.Summary>> mine(
             @CurrentUserId UUID userId,
+            @RequestParam(required=false) com.kant.cardhub.listing.domain.ListingEffectiveStatus status,
+            @RequestParam(defaultValue="") @Size(max=120) String q,
+            @RequestParam(defaultValue="recent") String sort,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
-        return ApiResponse.success(listingService.mine(userId, page, size));
+        return ApiResponse.success(listingService.mine(userId,status,q,sort,page,size));
     }
 
     @PostMapping("/listings")

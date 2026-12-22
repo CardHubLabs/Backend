@@ -44,7 +44,8 @@ public class CaseController {
     }
 
     record Ticket(UUID id, UUID owner, UUID seller, UUID order, boolean open, boolean admin) {}
-    public record ThreadView(List<Map<String,Object>> messages, List<Map<String,Object>> evidence,
+    public record ThreadView(UUID id, String body, String category, String status, UUID orderId,String orderNo,
+                             List<Map<String,Object>> messages, List<Map<String,Object>> evidence,
                              List<Map<String,Object>> returns) {}
     public record ReturnRequest(@NotNull UUID ticketId, @NotBlank @Size(max=500) String reason) {}
     public record Intervention(@NotBlank @Size(max=500) String reason, @NotNull UUID evidenceId) {}
@@ -71,9 +72,18 @@ public class CaseController {
 
     @GetMapping("/support/{id}")
     public ApiResponse<ThreadView> thread(@CurrentUserId UUID actor,@PathVariable UUID id) {
-        ticket(actor,id,false);
-        return ApiResponse.success(new ThreadView(
-            db.queryForList("select id,actor_id,body,created_at from support_replies where ticket_id=? order by created_at,id",id),
+        var t=ticket(actor,id,false);
+        var info=db.queryForMap("""
+            select s.body,s.category,s.status,o.order_no from support_tickets s
+            left join orders o on o.id=s.order_id where s.id=?
+            """,id);
+        return ApiResponse.success(new ThreadView(id,(String)info.get("body"),(String)info.get("category"),
+            (String)info.get("status"),t.order(),(String)info.get("order_no"),
+            db.queryForList("""
+                select id,actor_id,body,created_at,
+                    case when actor_id=? then 'REQUESTER' when actor_id=? then 'SELLER' else 'ADMIN' end as actor_role
+                from support_replies where ticket_id=? order by created_at,id
+                """,t.owner(),t.seller(),id),
             db.queryForList("select id,owner_id,content_type,created_at from support_evidence where ticket_id=? order by created_at,id",id),
             db.queryForList("select * from order_returns where ticket_id=?",id)));
     }

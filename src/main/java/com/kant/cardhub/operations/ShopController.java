@@ -24,6 +24,7 @@ public class ShopController {
     private final ActiveUserLock users;
     private final SellerService sellers;
     private final ObjectStoragePort storage;
+    private final com.kant.cardhub.notification.application.ListingEngagementService alerts;
 
     public record Settings(@Size(max=300) String intro, Boolean paused, @Size(max=150) String pauseReason) {}
     public record Profile(UUID sellerId, String nickname, String intro, boolean paused, String pauseReason,
@@ -81,12 +82,14 @@ public class ShopController {
     public ApiResponse<Profile> update(@CurrentUserId UUID user, @Valid @RequestBody Settings settings) {
         users.requireActive(user);
         sellers.requireReady(user);
-        boolean paused = settings.paused()==null ? profile(user).paused() : settings.paused();
+        boolean wasPaused=profile(user).paused();
+        boolean paused = settings.paused()==null ? wasPaused : settings.paused();
         db.update("update users set shop_paused=? where id=?",paused,user);
         db.update("""
             update seller_profiles set intro=coalesce(?,intro),
                 pause_reason=case when ? then coalesce(?,pause_reason) end where user_id=?
             """,settings.intro(),paused,settings.pauseReason(),user);
+        if (wasPaused && !paused) alerts.resume(user);
         return seller(user);
     }
 
