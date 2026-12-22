@@ -319,14 +319,18 @@ public class OrderController {
         ) {
             FulfillmentStatus fulfillmentStatus = FulfillmentStatus.from(order.getStatus(), deliveryProjection);
             AutoConfirmationStatus autoStatus = order.isDisputeOpen() ? AutoConfirmationStatus.HOLD : AutoConfirmationStatus.from(order.getStatus(), deliveryProjection);
-            Instant deliveredAt = order.isDisputeOpen() || deliveryProjection == null ? null : deliveryProjection.deliveredAt();
+            Instant deliveredAt = order.isDisputeOpen() || deliveryProjection == null || deliveryProjection.autoConfirmHeld()
+                    ? null : deliveryProjection.deliveredAt();
+            Instant notice=deliveredAt==null?null:deliveryProjection.noticeSentAt();
+            Instant due=deliveredAt==null?null:deliveredAt.plus(Shipment.AUTO_CONFIRM_DELAY);
+            if (notice!=null && due.isBefore(notice.plusSeconds(86400))) due=notice.plusSeconds(86400);
             return new OrderResponse(
                     order.getId(), order.getOrderNo(), order.getBuyerId(), order.getSellerId(), order.getItemSubtotal(),
                     order.getShippingFee(), order.getTotalAmount(), order.getStatus(),
                     order.getReservationExpiresAt(), order.getConfirmedAt(),
                     shippingAddress, shippingAddressSnapshot,
                     fulfillmentStatus, autoStatus,
-                    deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_DELAY),
+                    due,
                     deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY),
                     order.isPaymentInFlight(), order.getShipBy(), order.getFeeBps(), order.isDisputeOpen(), reviewed,
                     order.getItems().stream().map(OrderItemResponse::from).toList());

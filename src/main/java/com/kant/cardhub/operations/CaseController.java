@@ -47,6 +47,9 @@ public class CaseController {
     public record ThreadView(List<Map<String,Object>> messages, List<Map<String,Object>> evidence,
                              List<Map<String,Object>> returns) {}
     public record ReturnRequest(@NotNull UUID ticketId, @NotBlank @Size(max=500) String reason) {}
+    public record Intervention(@NotBlank @Size(max=500) String reason, @NotNull UUID evidenceId) {}
+    public record Correction(@NotNull @Valid Tracking tracking,@NotBlank @Size(max=500) String reason,
+                             @NotNull UUID evidenceId) {}
     public record Decision(boolean approve,@NotBlank @Size(max=500) String reason) {}
     public record Tracking(@NotBlank @Size(max=40) String carrierCode,
                            @NotBlank @Pattern(regexp="[A-Za-z0-9]{5,60}") String trackingNumber) {}
@@ -142,8 +145,9 @@ public class CaseController {
         if (!t.admin() || actor.equals(t.owner()) || actor.equals(t.seller())) throw new BusinessException(ErrorCode.FORBIDDEN);
         String state=input.approve()?"APPROVED":"REJECTED";
         MarketAudit.changed(db.update("""
-            update order_returns set status=?,decision_reason=?,updated_at=now() where ticket_id=? and status='REQUESTED'
-            """,state,input.reason(),id));
+            update order_returns set status=?,decision_reason=?,approved_at=case when ? then now() end,
+                updated_at=now() where ticket_id=? and status='REQUESTED'
+            """,state,input.reason(),input.approve(),id));
         audit.record(actor,"RETURN_"+state,id,input.reason());
         notifyParties(t,actor,NotificationType.RETURN_UPDATE,"반품 심사 결과가 도착했습니다.");
         return ApiResponse.empty();
@@ -171,6 +175,63 @@ public class CaseController {
         audit.record(actor,"RETURN_RECEIVED",id,null);
         notifyParties(t,actor,NotificationType.RETURN_UPDATE,"반품 수령을 확인했습니다.");
         return ApiResponse.empty();
+    }
+
+    @PostMapping("/admin/support/{id}/return-cancel")
+    @Transactional
+    public ApiResponse<Void> cancelReturn(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                           @Valid @RequestBody Intervention input) {
+        var t=review(actor,id,input,"RETURN_CANCELED");
+        MarketAudit.changed(db.update("""
+            update order_returns set status='CANCELED',decision_reason=?,updated_at=now()
+            where ticket_id=? and status in ('APPROVED','SHIPPED','DISPUTED')
+            """,input.reason(),id));
+        notifyParties(t,actor,NotificationType.RETURN_UPDATE,"운영자가 반품을 취소했습니다.");
+        return ApiResponse.empty();
+    }
+
+    @PostMapping("/admin/support/{id}/return-dispute")
+    @Transactional
+    public ApiResponse<Void> disputeReturn(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                            @Valid @RequestBody Intervention input) {
+        var t=review(actor,id,input,"RETURN_DISPUTED");
+        MarketAudit.changed(db.update("""
+            update order_returns set status='DISPUTED',decision_reason=?,updated_at=now()
+            where ticket_id=? and status in ('APPROVED','SHIPPED','RECEIVED')
+            """,input.reason(),id));
+        notifyParties(t,actor,NotificationType.RETURN_UPDATE,"반품 증빙을 검토 중입니다. 환불과 정산이 보류됩니다.");
+        return ApiResponse.empty();
+    }
+
+    @PatchMapping("/admin/support/{id}/return-shipment")
+    @Transactional
+    public ApiResponse<Void> correctTracking(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                              @Valid @RequestBody Correction input) {
+        var t=review(actor,id,new Intervention(input.reason(),input.evidenceId()),"RETURN_TRACKING_CORRECTED");
+        MarketAudit.changed(db.update("""
+            update order_returns set status='SHIPPED',carrier_code=?,tracking_number=?,decision_reason=?,updated_at=now()
+            where ticket_id=? and status in ('APPROVED','SHIPPED','DISPUTED')
+            """,carriers.requireActiveCode(input.tracking().carrierCode()),input.tracking().trackingNumber(),input.reason(),id));
+        notifyParties(t,actor,NotificationType.RETURN_UPDATE,"운영자가 반송 운송장을 정정했습니다.");
+        return ApiResponse.empty();
+    }
+
+    private Ticket review(UUID actor, UUID id, Intervention input, String action) {
+        var snapshot=ticket(actor,id,false);
+        if (!snapshot.admin() || actor.equals(snapshot.owner()) || actor.equals(snapshot.seller()))
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        // Use the same lock order as refund and dispute resolution.
+        if (db.queryForList("""
+            select id from orders where id=? and dispute_open and status in ('SHIPPED','DELIVERED','CONFIRMED')
+            for update
+            """,UUID.class,snapshot.order()).isEmpty()) throw new BusinessException(ErrorCode.CONFLICT);
+        var t=ticket(actor,id,true);
+        MarketAudit.changed(db.update("""
+            insert into return_actions(id,ticket_id,actor_id,action,reason,evidence_id)
+            select ?,ticket_id,?,?,?,id from support_evidence where id=? and ticket_id=?
+            """,UUID.randomUUID(),actor,action,input.reason(),input.evidenceId(),id));
+        audit.record(actor,action,id,input.reason());
+        return t;
     }
 
     private void notifyParties(Ticket t,UUID actor,NotificationType type,String title) {

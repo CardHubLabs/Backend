@@ -110,6 +110,10 @@ public class Shipment {
     }
 
     public boolean applyTrackingStatus(ShipmentStatus incoming, Instant eventAt, Instant now) {
+        return applyTrackingStatus(incoming,eventAt,now,null);
+    }
+
+    public boolean applyTrackingStatus(ShipmentStatus incoming, Instant eventAt, Instant now, Instant paidAt) {
         Objects.requireNonNull(incoming, "incoming");
         Objects.requireNonNull(now, "now");
         if (status == ShipmentStatus.DELIVERED) {
@@ -118,7 +122,8 @@ public class Shipment {
         }
 
         Instant providerEventAt = eventAt == null ? now : eventAt;
-        if (providerEventAt.isBefore(createdAt) || providerEventAt.isAfter(now)) {
+        boolean lateRegistration=incoming==ShipmentStatus.DELIVERED && paidAt!=null && providerEventAt.isAfter(paidAt);
+        if ((providerEventAt.isBefore(createdAt) && !lateRegistration) || providerEventAt.isAfter(now)) {
             checked(now);
             return false;
         }
@@ -130,7 +135,7 @@ public class Shipment {
         boolean changed = false;
         if (incoming == ShipmentStatus.DELIVERED) {
             status = ShipmentStatus.DELIVERED;
-            deliveredAt = providerEventAt;
+            deliveredAt = providerEventAt.isBefore(createdAt) ? createdAt : providerEventAt;
             changed = true;
         } else if (incoming == ShipmentStatus.IN_TRANSIT && status != ShipmentStatus.IN_TRANSIT) {
             status = ShipmentStatus.IN_TRANSIT;
@@ -173,10 +178,12 @@ public class Shipment {
             throw new IllegalStateException("Only a delivered order can be held");
         }
         autoConfirmHeld = true;
+        autoConfirmNoticeSentAt = null;
         updatedAt = now;
     }
 
     public void releaseHold(Instant now) {
+        if (autoConfirmHeld) autoConfirmNoticeSentAt = null;
         autoConfirmHeld = false;
         updatedAt = now;
     }
@@ -184,7 +191,7 @@ public class Shipment {
     public boolean noticeDue(Instant now) {
         return status == ShipmentStatus.DELIVERED
                 && deliveredAt != null
-                && autoConfirmNoticeSentAt == null
+                && !autoConfirmHeld && autoConfirmNoticeSentAt == null
                 && !now.isBefore(deliveredAt.plus(AUTO_CONFIRM_NOTICE_DELAY));
     }
 
@@ -200,6 +207,8 @@ public class Shipment {
         return status == ShipmentStatus.DELIVERED
                 && !autoConfirmHeld
                 && deliveredAt != null
+                && autoConfirmNoticeSentAt != null
+                && !now.isBefore(autoConfirmNoticeSentAt.plus(Duration.ofDays(1)))
                 && !now.isBefore(deliveredAt.plus(AUTO_CONFIRM_DELAY));
     }
 

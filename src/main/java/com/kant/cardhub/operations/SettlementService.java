@@ -40,13 +40,15 @@ public class SettlementService {
         long fee = fee(order.getItemSubtotal(),order.getFeeBps());
         long net = order.getTotalAmount()-fee;
         UUID id = UUID.randomUUID();
-        String state = seller.ready() ? "SCHEDULED" : "HELD";
+        boolean reviewed=Boolean.TRUE.equals(db.queryForObject(
+                "select exists(select 1 from support_tickets where order_id=? and dispute)",Boolean.class,order.getId()));
+        String state = seller.ready() && !reviewed ? "SCHEDULED" : "HELD";
         db.update("""
             insert into settlements(id,order_id,seller_id,account_id,goods,shipping,fee,amount,status,created_at,updated_at)
             values(?,?,?,?,?,?,?,?,?,current_timestamp,current_timestamp)
             """,id,order.getId(),order.getSellerId(),seller.ready()?seller.accountId():null,
                 order.getItemSubtotal(),order.getShippingFee(),fee,net,state);
-        history(id,null,state,net,null,null);
+        history(id,null,state,net,null,reviewed?"DISPUTE_REVIEW":null);
         notifications.send(new NotificationCommand(order.getSellerId(), NotificationType.SETTLEMENT,
                 "정산 내역이 등록됐습니다.", "판매자 정보에서 지급 상태를 확인해 주세요.",
                 "ORDER", order.getId(), "settlement-created:" + order.getId()));
@@ -110,7 +112,7 @@ public class SettlementService {
                 update(id,"HELD");
             }
             case RELEASE -> {
-                if (!s.state().equals("HELD") || s.claimant()!=null) throw conflict();
+                if (!s.state().equals("HELD") || s.claimant()!=null || reason==null || reason.isBlank()) throw conflict();
                 db.update("update settlements set account_id=? where id=?",sellers.profile(s.seller()).accountId(),id);
                 update(id,"SCHEDULED");
             }
@@ -139,7 +141,7 @@ public class SettlementService {
         if (lock(orderId).filter(s -> s.claimant()!=null).isPresent())
             throw new BusinessException(ErrorCode.CONFLICT,"송금 결과를 은행에서 확인한 뒤 지급 증빙 또는 미송금 확인을 등록해 주세요.");
         if (Boolean.TRUE.equals(db.queryForObject("""
-            select exists(select 1 from order_returns where order_id=? and status in ('REQUESTED','APPROVED','SHIPPED'))
+            select exists(select 1 from order_returns where order_id=? and status in ('REQUESTED','APPROVED','SHIPPED','DISPUTED'))
             """,Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"반품 절차가 진행 중입니다.");
     }
 

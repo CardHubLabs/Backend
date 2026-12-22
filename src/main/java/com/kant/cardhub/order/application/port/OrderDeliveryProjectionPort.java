@@ -11,7 +11,11 @@ public interface OrderDeliveryProjectionPort {
     record DeliveryProjection(
             String shipmentStatus,
             Instant deliveredAt,
-            boolean autoConfirmHeld
+            boolean autoConfirmHeld,
+            Instant noticeSentAt
     ) {
+        public DeliveryProjection(String status,Instant deliveredAt,boolean held) {
+            this(status,deliveredAt,held,null);
+        }
     }
 }

@@ -49,6 +49,13 @@ WITH issues(kind, target_id) AS (
     UNION ALL
     SELECT 'PAYOUT_RECOVERY_REQUIRED', id FROM settlements WHERE status='RECOVERY_REQUIRED'
     UNION ALL
+    SELECT 'RETURN_OVERDUE',ticket_id FROM order_returns
+    WHERE status='APPROVED' AND approved_at<=now()-interval '72 hours'
+    UNION ALL
+    SELECT 'RETURN_DISPUTED',ticket_id FROM order_returns WHERE status='DISPUTED'
+    UNION ALL
+    SELECT 'SHIPPING_OVERDUE',id FROM orders WHERE status='PAID' AND ship_by<now()
+    UNION ALL
     SELECT 'DISPUTE_MISMATCH', o.id FROM orders o
     WHERE o.dispute_open <> EXISTS (SELECT 1 FROM support_tickets t
         WHERE t.order_id=o.id AND t.dispute AND t.status='OPEN')

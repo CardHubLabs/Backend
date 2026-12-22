@@ -91,10 +91,14 @@ public class SupportService {
             db.queryForObject("select id from support_tickets where id=? for update",UUID.class,id);
             if (Boolean.TRUE.equals(db.queryForObject("""
                 select exists(select 1 from order_returns where ticket_id=? and
-                    (status in ('REQUESTED','APPROVED','SHIPPED') or (status='RECEIVED' and ? <> 'REFUNDED')))
+                    (status in ('REQUESTED','APPROVED','SHIPPED','DISPUTED') or (status='RECEIVED' and ? <> 'REFUNDED')))
                 """,Boolean.class,id,order.getStatus().name())))
                 throw new BusinessException(ErrorCode.CONFLICT,"반품과 환불 처리를 먼저 완료해 주세요.");
             order.closeDispute();
+            db.update("""
+                update shipments set auto_confirm_notice_sent_at=null,version=version+1,updated_at=now()
+                where order_id=? and status='DELIVERED' and auto_confirm_notice_sent_at is not null
+                """,orderId);
             notifications.send(new NotificationCommand(order.getSellerId(),NotificationType.DISPUTE_UPDATE,
                     "거래 분쟁이 종결되었습니다.","고객센터에서 확인해 주세요.","SUPPORT",id,"resolved:"+id));
             // A held payout requires a separate, audited release even after the reply.

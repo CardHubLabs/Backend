@@ -47,7 +47,7 @@ public class CommerceNotificationAdapter implements CommerceEventPort {
             case SALE_MADE -> "등록한 상품의 주문이 결제되었습니다.";
             case SHIPPED -> "판매자가 운송장 정보를 등록했습니다.";
             case CONFIRMED -> "거래가 구매 확정 상태로 변경되었습니다.";
-            case AUTO_CONFIRM_NOTICE -> "배송 완료 후 7일이 지나면 구매가 자동 확정됩니다.";
+            case AUTO_CONFIRM_NOTICE -> "이 안내 후 최소 24시간이 지나면 구매가 자동 확정됩니다. 문제가 있으면 구매확정을 보류해 주세요.";
             default -> throw new IllegalArgumentException("Unsupported commerce notification: " + type);
         };
     }

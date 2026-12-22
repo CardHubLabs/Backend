@@ -447,6 +447,36 @@ class ReleasePostgresTest {
     }
 
     @Test
+    void canceledReturnDoesNotReleaseThePayoutOrReuseAnOldNotice() throws Exception {
+        var order=draft(null);
+        pay(order);
+        var parcel=shipping.register(seller,order.getId(),"kr.cjlogistics","1"+System.nanoTime());
+        tx.executeWithoutResult(ignored->repository.findByIdForUpdate(order.getId()).orElseThrow().markDelivered(Instant.now()));
+        db.update("""
+            update shipments set status='DELIVERED',delivered_at=now()-interval '8 days',
+                auto_confirm_notice_sent_at=now()-interval '2 days' where id=?
+            """,parcel.getId());
+        UUID ticket=support.create(buyer,new SupportService.Request(SupportService.Category.DAMAGED,
+                order.getId(),null,null,"파손"));
+        var request=new org.springframework.mock.web.MockHttpServletRequest();
+        request.setContentType("image/png");
+        request.setContent(png(1));
+        var file=cases.upload(buyer,ticket,request).data();
+        cases.request(buyer,order.getId(),new CaseController.ReturnRequest(ticket,"파손"));
+        cases.decide(admin,ticket,new CaseController.Decision(true,"반송 필요"));
+        cases.cancelReturn(admin,ticket,new CaseController.Intervention("양측 합의",file));
+        support.resolve(admin,ticket,"거래 진행");
+        assertThat(automatic.findAutoConfirmDue(100)).doesNotContain(parcel.getId());
+        assertThat(automatic.sendNotice(parcel.getId())).isTrue();
+        assertThat(automatic.autoConfirm(parcel.getId())).isEmpty();
+        confirmation.confirm(buyer,order.getId());
+        assertThat(state("select status from settlements where order_id=?",order.getId())).isEqualTo("HELD");
+    }
+
+    @Autowired com.kant.cardhub.shipment.application.ShipmentApplicationService shipping;
+    @Autowired com.kant.cardhub.shipment.application.ShipmentAutoConfirmationService automatic;
+
+    @Test
     void evidenceIsPrivateAndNeitherReturnNorUncertainTransferCanBeBypassed() throws Exception {
         var order=draft(null);
         UUID id=confirm(order);
@@ -465,7 +495,23 @@ class ReleasePostgresTest {
         assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"반품중")).isInstanceOf(BusinessException.class);
         settlements.change(admin,id,SettlementService.Action.CANCEL_CLAIM,null,"은행 미송금 확인");
         assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"반품중")).isInstanceOf(BusinessException.class);
+        db.update("update order_returns set approved_at=now()-interval '73 hours' where ticket_id=?",ticket);
+        var worker=new MarketplaceWorker(db,notifications,accounts);
+        tx.executeWithoutResult(ignored -> {worker.notifyLateReturns();worker.notifyLateReturns();});
+        assertThat(db.queryForObject("select count(*) from notifications where reference_id=? and dedupe_key like 'return-late:%'",
+                Long.class,ticket)).isEqualTo(2);
+        assertThat(state("select status from order_returns where ticket_id=?",ticket)).isEqualTo("APPROVED");
         cases.ship(buyer,ticket,new CaseController.Tracking("kr.cjlogistics","100000000001"));
+        var issue=new CaseController.Intervention("다른 카드가 반송됨",file);
+        assertThatThrownBy(()->cases.cancelReturn(seller,ticket,issue)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(()->cases.disputeReturn(admin,ticket,new CaseController.Intervention("증빙 없음",UUID.randomUUID())))
+                .isInstanceOf(BusinessException.class);
+        cases.disputeReturn(admin,ticket,issue);
+        assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"검토 중")).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(()->support.resolve(admin,ticket,"종결")).isInstanceOf(BusinessException.class);
+        cases.correctTracking(admin,ticket,new CaseController.Correction(
+                new CaseController.Tracking("kr.cjlogistics","100000000002"),"운송장 재확인",file));
+        assertThat(state("select tracking_number from order_returns where ticket_id=?",ticket)).isEqualTo("100000000002");
         assertThatThrownBy(()->cases.receive(buyer,ticket)).isInstanceOf(BusinessException.class);
         cases.receive(seller,ticket);
         var refund=requests.adminRefund(admin,order.getId(),"반품 완료");

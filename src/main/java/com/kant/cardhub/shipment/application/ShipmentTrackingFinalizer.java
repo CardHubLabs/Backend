@@ -53,7 +53,7 @@ public class ShipmentTrackingFinalizer {
             return;
         }
         Instant now = clock.instant();
-        boolean changed = shipment.applyTrackingStatus(result.status(), result.eventAt(), now);
+        boolean changed = shipment.applyTrackingStatus(result.status(), result.eventAt(), now, order==null?null:order.getPaidAt());
         if (result.providerEventKey() == null) {
             eventRepository.save(ShipmentEvent.create(
                     shipmentId, null, result.status(), result.description(), result.eventAt(), now));
