@@ -72,8 +72,8 @@ class PostgreSqlMigrationTest {
                 Integer.class
         );
 
-        assertThat(migrations).isGreaterThanOrEqualTo(34);
-        assertThat(latestVersion).isEqualTo(34);
+        assertThat(migrations).isGreaterThanOrEqualTo(35);
+        assertThat(latestVersion).isEqualTo(35);
         assertThat(tables).isGreaterThan(12);
         Set<String> criticalTables = Set.copyOf(jdbcTemplate.queryForList("""
                 select table_name
@@ -243,7 +243,7 @@ class PostgreSqlMigrationTest {
                     "select count(*) from price_alerts where user_id = ? and active", Long.class, buyerId)).isOne();
             assertThat(upgrade.queryForObject(
                     "select max(version::integer) from flyway_schema_history where success", Integer.class))
-                    .isEqualTo(34);
+                    .isEqualTo(35);
         } finally {
             jdbcTemplate.execute("drop schema if exists " + schema + " cascade");
         }

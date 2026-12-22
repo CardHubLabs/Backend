@@ -3,6 +3,7 @@ package com.kant.cardhub.payment.application;
 import com.kant.cardhub.payment.application.port.PaymentGateway;
 import com.kant.cardhub.payment.domain.Payment;
 import com.kant.cardhub.payment.domain.PaymentStatus;
+
 import com.kant.cardhub.payment.infrastructure.PaymentRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -60,21 +61,7 @@ public class PaymentApplicationService {
         }
         PaymentGateway.PaymentGatewayResult result;
         try {
-            result = paymentGateway.confirm(new PaymentGateway.ConfirmRequest(
-                    snapshot.getPaymentKey(), snapshot.getTossOrderId(), snapshot.getAmount(),
-                    snapshot.getIdempotencyKey()));
-        } catch (RuntimeException exception) {
-            result = PaymentGateway.PaymentGatewayResult.unknown("GATEWAY_RECONFIRM_FAILED");
-        }
-        PaymentResult confirmation = finalizationService.finalizeResult(paymentId, result);
-        if (confirmation.status() != PaymentStatus.UNKNOWN) {
-            return confirmation;
-        }
-        Payment afterConfirm = paymentRepository.findById(paymentId).orElseThrow();
-        if (afterConfirm.isManualReviewRequired()) {
-            return confirmation;
-        }
-        try {
+            // Only the initial checkout can initiate a charge. Recovery only reads provider state.
             result = paymentGateway.lookup(snapshot.getPaymentKey());
         } catch (RuntimeException exception) {
             result = PaymentGateway.PaymentGatewayResult.unknown("GATEWAY_LOOKUP_FAILED");

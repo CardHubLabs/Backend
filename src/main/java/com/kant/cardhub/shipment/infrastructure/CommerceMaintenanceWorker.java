@@ -53,7 +53,11 @@ public class CommerceMaintenanceWorker {
     @Scheduled(fixedDelayString = "${cardhub.worker.payment-reconcile-delay:30000}")
     public void reconcilePayments() {
         forEachSafely("payment-reconcile", paymentService.findUnknown(BATCH_SIZE), paymentService::reconcile);
-        forEachSafely("refund-reconcile", refundService.findRecoverable(BATCH_SIZE), refundService::approve);
+    }
+
+    @Scheduled(fixedDelayString = "${cardhub.worker.refund-reconcile-delay:30000}")
+    public void reconcileRefunds() {
+        forEachSafely("refund-reconcile", refundService.findRecoverable(BATCH_SIZE), refundService::recover);
     }
 
     @Scheduled(fixedDelayString = "${cardhub.worker.shipment-tracking-delay:60000}")

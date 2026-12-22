@@ -72,6 +72,8 @@ class ReleasePostgresTest {
     @Autowired PaymentPreparationService preparation;
     @Autowired PaymentFinalizationService finalization;
     @Autowired RefundRequestService requests;
+    @Autowired com.kant.cardhub.payment.application.PaymentApplicationService payments;
+    @Autowired com.kant.cardhub.payment.application.RefundProcessingService processor;
     @Autowired RefundTransactionService refunds;
     @Autowired SettlementService settlements;
     @Autowired TransactionTemplate tx;
@@ -297,6 +299,39 @@ class ReleasePostgresTest {
         settlements.change(admin,id,SettlementService.Action.RECOVER,
                 new SettlementService.Receipt("recovery-"+id,12500,profile.accountId()),null);
         assertThat(state("select status from settlements where id=?",id)).isEqualTo("RECOVERED");
+    }
+
+    @Test
+    void timeoutReplaysReadOnlyAndManualLookupCanFinishAfterTheRetryLimit() {
+        var order=draft(null);
+        var cmd=new PaymentCommand(buyer,order.getId(),"unknown_"+order.getId(),order.getOrderNo(),
+                order.getTotalAmount(),"idem-"+order.getId());
+        var first=payments.confirm(cmd);
+        assertThat(payments.confirm(cmd).status().name()).isEqualTo("UNKNOWN");
+        assertThat(state("select confirm_attempt_count from payments where id=?",first.paymentId())).isEqualTo("1");
+        db.update("update payments set manual_review_required=true,confirm_attempt_count=10 where id=?",first.paymentId());
+        assertThat(payments.reconcile(first.paymentId()).status().name()).isEqualTo("UNKNOWN");
+        db.update("update payments set manual_review_required=false,next_reconcile_at=now() where id=?",first.paymentId());
+        assertThat(payments.reconcile(first.paymentId()).status().name()).isEqualTo("APPROVED");
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("SOLD");
+    }
+
+    @Test
+    void staleWorkerOnlyResumesPreviouslyAuthorizedCancellations() {
+        var order=draft(null);
+        pay(order);
+        var id=requests.request(buyer,order.getId(),"취소 요청").getId();
+        var delay="update refunds set updated_at=now()-interval '10 minutes' where id=?";
+        db.update(delay,id);
+        assertThat(processor.findRecoverable(500)).doesNotContain(id);
+        processor.recover(id);
+        assertThat(state("select status from refunds where id=?",id)).isEqualTo("REQUESTED");
+        requests.reject(admin,id,"재고 확인");
+        requests.cancelSale(seller,order.getId(),"재고 없음");
+        db.update(delay,id);
+        assertThat(processor.findRecoverable(500)).contains(id);
+        processor.recover(id);
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("REFUNDED");
     }
 
     @Test

@@ -52,6 +52,11 @@ public class PaymentFinalizationService {
         Order order = orderRepository.findByIdForUpdate(payment.getOrderId())
                 .orElseThrow(() -> new IllegalStateException("Payment order no longer exists"));
         Instant now = clock.instant();
+        if (gatewayResult.status()==PaymentGateway.ResultStatus.DECLINED && gatewayResult.identityValidationRequired()
+                && !payment.providerIdentityMatches(gatewayResult.paymentKey(),gatewayResult.orderId(),gatewayResult.totalAmount())) {
+            payment.requireManualReview("PROVIDER_IDENTITY_MISMATCH",now);
+            return toResult(payment);
+        }
         switch (gatewayResult.status()) {
             case APPROVED -> {
                 PaymentMethod providerMethod = PaymentMethod.fromProvider(gatewayResult.method());

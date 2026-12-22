@@ -103,12 +103,18 @@ public class TossPaymentGateway implements PaymentGateway {
             return classifyCancelResponse(request, response);
         } catch (RestClientResponseException exception) {
             String code = providerCode(exception.getResponseBodyAsString());
-            if (!"ALREADY_CANCELED_PAYMENT".equals(code)) return PaymentGatewayResult.unknown(code);
+            boolean rejected=exception.getStatusCode().value()==400 && "REFUND_REJECTED".equals(code);
+            if (!rejected && !"ALREADY_CANCELED_PAYMENT".equals(code) && !"ALREADY_REFUND_PAYMENT".equals(code))
+                return PaymentGatewayResult.unknown(code);
             // This can be a replay after a lost response. Verify the original payment with the provider.
             try {
                 var snapshot = restClient.get().uri("/v1/payments/{paymentKey}", request.paymentKey())
                         .retrieve().body(TossPaymentResponse.class);
-                return classifyCancelResponse(request, snapshot);
+                var result=classifyCancelResponse(request,snapshot);
+                if (rejected && "TOSS_REFUND_AMOUNT_UNVERIFIED".equals(result.providerCode())
+                        && "DONE".equals(snapshot.status()) && Long.valueOf(request.amount()).equals(snapshot.balanceAmount()))
+                    return PaymentGatewayResult.declined(code);
+                return result;
             } catch (org.springframework.web.client.RestClientException unavailable) {
                 return PaymentGatewayResult.unknown("TOSS_REFUND_LOOKUP_FAILED");
             }
@@ -137,7 +143,8 @@ public class TossPaymentGateway implements PaymentGateway {
                     response.totalAmount(), response.method(),
                     response.easyPay() == null ? null : response.easyPay().provider(), response.status());
         }
-        return classified;
+        return new PaymentGatewayResult(classified.status(),classified.providerCode(),null,response.paymentKey(),
+                response.orderId(),response.totalAmount(),response.method(),null,response.status(),true);
     }
 
     PaymentGatewayResult classifyProviderStatus(String status, String approvedAt, Long balanceAmount) {

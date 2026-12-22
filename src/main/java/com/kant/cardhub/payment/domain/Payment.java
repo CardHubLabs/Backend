@@ -186,20 +186,6 @@ public class Payment {
         updatedAt = now;
     }
 
-    public void beginConfirmRetry(Instant now) {
-        if (status != PaymentStatus.UNKNOWN) {
-            throw new IllegalStateException("Only an UNKNOWN payment can be retried immediately");
-        }
-        if (manualReviewRequired) {
-            throw new IllegalStateException("Payment requires manual review");
-        }
-        status = PaymentStatus.CONFIRMING;
-        confirmAttemptCount = Math.addExact(confirmAttemptCount, 1);
-        lastConfirmAttemptAt = now;
-        nextReconcileAt = null;
-        updatedAt = now;
-    }
-
     public void beginReconcileAttempt(Instant now) {
         if (status != PaymentStatus.UNKNOWN && status != PaymentStatus.CONFIRMING) {
             throw new IllegalStateException("Payment is not recoverable");

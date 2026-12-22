@@ -89,7 +89,7 @@ class PaymentPreparationServiceTest {
     }
 
     @Test
-    void exactUnknownDuplicateRetriesWithTheSameStoredPayload() {
+    void exactUnknownDuplicatePreservesTheRecoveryBudget() {
         PaymentRepository paymentRepository = mock(PaymentRepository.class);
         OrderRepository orderRepository = mock(OrderRepository.class);
         Order order = order();
@@ -103,9 +103,9 @@ class PaymentPreparationServiceTest {
 
         PaymentPreparationService.Preparation result = service(paymentRepository, orderRepository).prepare(command);
 
-        assertThat(result.callGateway()).isTrue();
-        assertThat(result.status()).isEqualTo(PaymentStatus.CONFIRMING);
-        assertThat(existing.getConfirmAttemptCount()).isEqualTo(2);
+        assertThat(result.callGateway()).isFalse();
+        assertThat(result.status()).isEqualTo(PaymentStatus.UNKNOWN);
+        assertThat(existing.getConfirmAttemptCount()).isOne();
         assertThat(existing.getIdempotencyKey()).isEqualTo(command.idempotencyKey());
         verifyNoInteractions(orderRepository);
     }

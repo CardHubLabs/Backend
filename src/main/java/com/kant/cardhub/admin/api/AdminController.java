@@ -374,13 +374,14 @@ public class AdminController {
             UUID buyerId,
             long amount,
             RefundStatus status,
-            String decisionReason, int attempt,
+            String decisionReason, int attempt, boolean manualReviewRequired, int processingCount, java.time.Instant requestedAt,
             String reason
     ) {
         static RefundResponse from(Refund refund) {
             return new RefundResponse(
                     refund.getId(), refund.getOrderId(), refund.getBuyerId(), refund.getAmount(),
-                    refund.getStatus(), refund.getDecisionReason(), refund.getAttempt(), refund.getReason()
+                    refund.getStatus(), refund.getDecisionReason(), refund.getAttempt(), refund.isManualReviewRequired(),
+                    refund.getProcessingCount(),refund.getRequestedAt(),refund.getReason()
             );
         }
     }
