@@ -288,7 +288,7 @@ public class Listing {
     }
 
     private static void validateMoney(long price, long shippingFee) {
-        if (price < MIN_PRICE || price > MAX_PRICE || shippingFee < 0) {
+        if (price < MIN_PRICE || price > MAX_PRICE || shippingFee < 0 || shippingFee > 50_000) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "가격 또는 배송비가 허용 범위를 벗어났습니다.");
         }
     }

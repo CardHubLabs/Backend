@@ -212,7 +212,7 @@ public class ListingController {
             @Schema(description = "상품 가격(원)", example = "30000")
             @Min(500) @Max(100_000_000) long price,
             @Schema(description = "배송비(원)", example = "3000")
-            @Min(0) long shippingFee,
+            @Min(0) @Max(50_000) long shippingFee,
             @NotNull CardLanguage language,
             @NotNull @Size(min = 2, max = 6) List<@Valid @NotNull Photo> photos
     ) {
@@ -230,6 +230,6 @@ public class ListingController {
             com.kant.cardhub.listing.domain.Grading grading,
             @Size(max = 2_000) String description,
             @Min(500) @Max(100_000_000) long price,
-            @Min(0) long shippingFee
+            @Min(0) @Max(50_000) long shippingFee
     ) {}
 }

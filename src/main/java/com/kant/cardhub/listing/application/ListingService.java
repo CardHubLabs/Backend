@@ -275,10 +275,11 @@ public class ListingService {
 
     private void checkCertificate(Listing listing) {
         var grade = listing.getGrading();
-        if (grade == null || grade.getCertNumber() == null || !listing.isReservable()) return;
+        if (grade == null || grade.getCertNumber() == null) return;
         listingRepository.lockCertificate(grade.getCompany() + ":" + grade.getCertNumber());
-        if (listingRepository.certificateListed(grade.getCompany(), grade.getCertNumber(), listing.getId()))
+        if (listingRepository.certificateListed(grade.getCompany(), grade.getCertNumber(), listing.getId(), listing.getSellerId()))
             throw new BusinessException(ErrorCode.CONFLICT, "이미 판매 중인 감정 인증번호입니다.");
+        listingRepository.flagOtherSellers(grade.getCompany(),grade.getCertNumber(),listing.getId(),listing.getSellerId());
     }
 
     private void requirePublication() {

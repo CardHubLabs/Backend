@@ -142,7 +142,7 @@ class ReleasePostgresTest {
                 .andExpect(jsonPath("$.data.lastFour").value("7890"))
                 .andExpect(jsonPath("$.data.number").doesNotExist())
                 .andExpect(jsonPath("$.data.phone").doesNotExist());
-        for (String path : java.util.List.of("sellers","settlements","audit-logs","support","verified-prices/"+ANCHOR+"/editions/EN")) {
+        for (String path : java.util.List.of("sellers","settlements","certificate-reviews","audit-logs","support","verified-prices/"+ANCHOR+"/editions/EN")) {
             mvc.perform(get("/api/v1/admin/"+path).with(member)).andExpect(status().isForbidden());
             mvc.perform(get("/api/v1/admin/"+path).with(operator)).andExpect(status().isOk());
         }
@@ -326,6 +326,7 @@ class ReleasePostgresTest {
         storage.put(target.storageKey(),"image/png",image);
         var result=uploads.complete(seller,target.uploadSessionId());
         assertThat(result.storageKey()).isNotEqualTo(target.storageKey());
+        assertThat(uploads.complete(seller,target.uploadSessionId())).isEqualTo(result);
         return result.uploadSessionId();
     }
 
@@ -345,9 +346,17 @@ class ReleasePostgresTest {
         assertThat(ko.images()).extracting(img->img.side().name()).containsExactly("FRONT","BACK");
         var cert=String.format("%09d",Math.floorMod(seller.hashCode(),1000000000));
         var psa=new Grading("PSA","10",null,cert);
+        var another=UUID.randomUUID();
+        db.update("""
+            insert into listings(id,seller_id,card_variant_id,grading_company,grading_grade,grading_cert_number,
+                price,shipping_fee,status,version,created_at,updated_at)
+            select ?,?,card_variant_id,'PSA','10',?,1000,0,'ACTIVE',0,now(),now() from listings where id=?
+            """,another,buyer,cert,listing);
         var ja=listings.create(seller,ANCHOR,CardLanguage.JA,null,psa,null,25000,0,List.of(upload(3),upload(4)));
         assertThat(List.of(ko.cardVariantId(),ja.cardVariantId(),ANCHOR)).doesNotHaveDuplicates();
         var more=List.of(upload(5),upload(6));
+        assertThat(db.queryForObject("select count(*) from certificate_reviews where other_listing_id=?",
+                Long.class,another)).isOne();
         assertThatThrownBy(()->listings.create(seller,ANCHOR,CardLanguage.EN,null,psa,null,21000,0,more))
                 .isInstanceOf(BusinessException.class);
         var second=listings.create(seller,ANCHOR,CardLanguage.JA,CardCondition.NEAR_MINT,null,null,3500,0,more);

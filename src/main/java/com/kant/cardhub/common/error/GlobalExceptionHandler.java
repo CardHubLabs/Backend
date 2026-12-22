@@ -47,6 +47,22 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(ErrorResponse.validation(traceId(request), errors));
     }
 
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.method.annotation.HandlerMethodValidationException.class,
+            org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+    ResponseEntity<ErrorResponse> badParameter(Exception ex,HttpServletRequest request) {
+        ErrorCode code = ex instanceof org.springframework.web.method.annotation.HandlerMethodValidationException validation
+                && validation.isForReturnValue() ? ErrorCode.INTERNAL_SERVER_ERROR : ErrorCode.VALIDATION_ERROR;
+        return ResponseEntity.status(code.status()).body(ErrorResponse.of(code,code.defaultMessage(),traceId(request)));
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    ResponseEntity<ErrorResponse> mediaType(HttpServletRequest request) {
+        ErrorCode code=ErrorCode.UNSUPPORTED_MEDIA_TYPE;
+        return ResponseEntity.status(code.status()).body(ErrorResponse.of(code,code.defaultMessage(),traceId(request)));
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorResponse> handleMalformed(HttpMessageNotReadableException exception, HttpServletRequest request) {
         return ResponseEntity.badRequest().body(ErrorResponse.of(

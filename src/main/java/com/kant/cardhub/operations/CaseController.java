@@ -31,6 +31,18 @@ public class CaseController {
     private final NotificationService notifications;
     private static final int MAX_BYTES=5*1024*1024;
 
+    @GetMapping("/admin/certificate-reviews")
+    public ApiResponse<List<Map<String,Object>>> certificateReviews(@RequestParam(defaultValue="0") int page) {
+        return ApiResponse.success(db.queryForList("""
+            select r.listing_id,r.other_listing_id,r.created_at,l.grading_company,l.grading_cert_number,
+                   l.status,other.status as other_status
+            from certificate_reviews r join listings l on l.id=r.listing_id
+            join listings other on other.id=r.other_listing_id
+            where l.grading_company=other.grading_company and l.grading_cert_number=other.grading_cert_number
+            order by r.created_at desc,r.listing_id,r.other_listing_id limit 50 offset ?
+            """,Math.max(0L,page)*50));
+    }
+
     record Ticket(UUID id, UUID owner, UUID seller, UUID order, boolean open, boolean admin) {}
     public record ThreadView(List<Map<String,Object>> messages, List<Map<String,Object>> evidence,
                              List<Map<String,Object>> returns) {}

@@ -25,11 +25,19 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
     @Query(value="select 1 from pg_advisory_xact_lock(hashtextextended(:certificate,0))",nativeQuery=true)
     int lockCertificate(String certificate);
 
-    @Query(value="""
-        select exists(select 1 from listings where grading_company=:company and grading_cert_number=:number
-            and status in ('ACTIVE','RESERVED') and id<>:excluded)
-        """, nativeQuery=true)
-    boolean certificateListed(String company, String number, UUID excluded);
+    String OPEN_CERT = """
+        FROM listings l WHERE l.grading_company=:company AND l.grading_cert_number=:number AND l.id<>:excluded
+         AND (l.status IN ('ACTIVE','RESERVED','HIDDEN') OR (l.status='SOLD' AND EXISTS (
+             SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id
+             WHERE i.listing_id=l.id AND o.status NOT IN ('CONFIRMED','REFUNDED','CANCELED'))))
+        """;
+    @Query(value="SELECT EXISTS(SELECT 1 "+ OPEN_CERT +" AND l.seller_id=:seller)",nativeQuery=true)
+    boolean certificateListed(String company, String number, UUID excluded, UUID seller);
+
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically=true)
+    @Query(value="INSERT INTO certificate_reviews(listing_id,other_listing_id) SELECT :excluded,l.id "
+            + OPEN_CERT + " AND l.seller_id<>:seller ON CONFLICT DO NOTHING",nativeQuery=true)
+    int flagOtherSellers(String company, String number, UUID excluded, UUID seller);
 
     interface SellerStats {
         String getNickname();

@@ -3,6 +3,7 @@ package com.kant.cardhub.storage.application;
 import com.kant.cardhub.common.error.BusinessException;
 import com.kant.cardhub.common.error.ErrorCode;
 import com.kant.cardhub.storage.domain.UploadSession;
+import com.kant.cardhub.storage.domain.UploadStatus;
 import com.kant.cardhub.storage.infrastructure.UploadSessionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +60,8 @@ public class UploadService {
     @Transactional
     public UploadView.Completed complete(UUID ownerId, UUID uploadSessionId) {
         UploadSession session = ownedSession(ownerId, uploadSessionId);
+        if (session.getStatus()==UploadStatus.VERIFIED || session.getStatus()==UploadStatus.ATTACHED)
+            return completed(session);
         ObjectStoragePort.StoredObjectMetadata metadata;
         try {
             metadata = objectStorage.head(session.getStorageKey());
@@ -81,6 +84,7 @@ public class UploadService {
                 bytes[12]!='V' || bytes[13]!='P' || bytes[14]!='8' || (bytes[15]!=' ' && bytes[15]!='L' && bytes[15]!='X')))
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,"WebP 파일을 확인해 주세요.");
         String key = "listing-images/verified/" + UUID.randomUUID() + extensionFor(session.getContentType());
+        bytes = PublicPhoto.sanitize(session.getContentType(),bytes);
         objectStorage.write(key, session.getContentType(), bytes);
         session.verifiedObject(key, digest(bytes));
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
@@ -92,6 +96,10 @@ public class UploadService {
                     }
                 });
         if(thumbnails!=null)session.setThumbnailStorageKey(thumbnails.create(session.getStorageKey()));
+        return completed(session);
+    }
+
+    private UploadView.Completed completed(UploadSession session) {
         return new UploadView.Completed(
                 session.getId(), session.getStorageKey(), objectStorage.publicUrl(session.getStorageKey()),
                 objectStorage.publicUrl(session.getThumbnailStorageKey()==null?session.getStorageKey():session.getThumbnailStorageKey())
@@ -148,7 +156,7 @@ public class UploadService {
     }
 
     private UploadSession ownedSession(UUID ownerId, UUID sessionId) {
-        UploadSession session = repository.findById(sessionId)
+        UploadSession session = repository.lockForCompletion(sessionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "업로드 세션을 찾을 수 없습니다."));
         if (!session.getOwnerId().equals(ownerId)) throw new BusinessException(ErrorCode.FORBIDDEN);
         return session;
