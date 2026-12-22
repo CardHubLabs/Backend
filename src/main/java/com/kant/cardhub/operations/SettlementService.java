@@ -23,6 +23,7 @@ public class SettlementService {
     private final SellerService sellers;
     private final MarketAudit audit;
     private final NotificationService notifications;
+    private final com.kant.cardhub.payment.infrastructure.TossPaymentProperties payments;
 
     public record Receipt(@NotBlank @Pattern(regexp="[a-zA-Z0-9._:/-]{4,120}") String reference,
                           @Positive long amount, @NotNull UUID accountId) {}
@@ -84,6 +85,7 @@ public class SettlementService {
         }
         if (action == Action.CLAIM || action == Action.RELEASE || action == Action.PAY) {
             audit.requireClear(orderId);
+            if ("toss".equals(payments.provider())) requireSynced(orderId);
             if (Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from provider_differences where order_id=?)",
                     Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"PG 거래 내역과 일치하지 않아 정산할 수 없습니다.");
             if (!"CONFIRMED".equals(status)) throw conflict();
@@ -135,6 +137,14 @@ public class SettlementService {
     private void recordPayment(UUID id,String reference) {
         db.update("update settlements set paid_at=now(),payout_ref=?,claimed_by=null,claimed_at=null where id=?",reference,id);
         update(id,"PAID");
+    }
+
+    void requireSynced(UUID orderId) {
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from payments p where p.order_id=? and p.status='APPROVED'
+                and not exists(select 1 from pending_provider_checks c where c.order_id=p.order_id))
+            """,Boolean.class,orderId)))
+            throw new BusinessException(ErrorCode.CONFLICT,"결제일부터 어제까지 PG 대사를 완료한 후 정산해 주세요.");
     }
 
     public void requireRefundable(UUID orderId) {

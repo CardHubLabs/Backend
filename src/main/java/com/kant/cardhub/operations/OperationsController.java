@@ -24,6 +24,18 @@ public class OperationsController {
     private final MarketAudit audit;
     private final RefundRequestService refunds;
     private final RefundProcessingService processor;
+    private final com.kant.cardhub.payment.application.PaymentFinalizationService paymentResults;
+
+    public record FailureReview(@NotBlank @Size(max=300) String reason,
+                                @NotBlank @Size(max=120) String providerReference,
+                                @jakarta.validation.constraints.Positive int attempt) {}
+
+    @PostMapping("/admin/payments/{id}/confirm-failure")
+    public ApiResponse<Void> confirmFailure(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                            @RequestBody @Valid FailureReview input) {
+        paymentResults.confirmFailure(actor,id,input.attempt(),input.providerReference(),input.reason());
+        return ApiResponse.empty();
+    }
 
     public record Reason(@NotBlank @Size(max=500) String reason) {}
     public record Reply(@NotBlank @Size(max=2000) String body) {}

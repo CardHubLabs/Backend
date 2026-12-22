@@ -26,23 +26,30 @@ public class PaymentFinalizationService {
     private final ListingReservationPort listingReservationPort;
     private final CommerceEventPublisher eventPublisher;
     private final Clock clock;
+    private final com.kant.cardhub.operations.MarketAudit audit;
 
     public PaymentFinalizationService(
             PaymentRepository paymentRepository,
             OrderRepository orderRepository,
             ListingReservationPort listingReservationPort,
             CommerceEventPublisher eventPublisher,
+            com.kant.cardhub.operations.MarketAudit audit,
             Clock clock
     ) {
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
         this.listingReservationPort = listingReservationPort;
         this.eventPublisher = eventPublisher;
+        this.audit = audit;
         this.clock = clock;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PaymentResult finalizeResult(java.util.UUID paymentId, PaymentGateway.PaymentGatewayResult gatewayResult) {
+        return apply(paymentId,gatewayResult);
+    }
+
+    private PaymentResult apply(java.util.UUID paymentId, PaymentGateway.PaymentGatewayResult gatewayResult) {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId)
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found: " + paymentId));
         if (payment.getStatus() == com.kant.cardhub.payment.domain.PaymentStatus.APPROVED
@@ -94,6 +101,22 @@ public class PaymentFinalizationService {
                     gatewayResult.method(), gatewayResult.easyPayProvider(), now, false);
         }
         return toResult(payment);
+    }
+
+    // A 404 is insufficient. The reviewer must supply the separate provider investigation reference.
+    @Transactional
+    public void confirmFailure(java.util.UUID actor, java.util.UUID id, int attempt, String reference, String reason) {
+        var payment=paymentRepository.findByIdForUpdate(id).orElseThrow(IllegalArgumentException::new);
+        var order=orderRepository.findByIdForUpdate(payment.getOrderId()).orElseThrow();
+        if (actor.equals(order.getSellerId()) || actor.equals(order.getBuyerId())) throw new SecurityException();
+        if (!payment.isManualReviewRequired() || payment.getConfirmAttemptCount()!=attempt || attempt<10
+                || !"NOT_FOUND_PAYMENT".equals(payment.getProviderCode())
+                || payment.getStatus()!=com.kant.cardhub.payment.domain.PaymentStatus.UNKNOWN
+                || clock.instant().isBefore(order.getReservationExpiresAt())
+                || reference==null || reference.isBlank() || reason==null || reason.isBlank())
+            throw new IllegalStateException("예약 만료, 결제사 확인과 수동 검토 대상 여부를 확인해 주세요.");
+        audit.record(actor,"PAYMENT_FAILURE_VERIFIED",id,reference+" / "+reason);
+        apply(id,PaymentGateway.PaymentGatewayResult.declined("MANUAL_PROVIDER_FAILURE"));
     }
 
     private static PaymentResult toResult(Payment payment) {

@@ -47,6 +47,12 @@ WITH issues(kind, target_id) AS (
     UNION ALL
     SELECT 'PROVIDER_DIFFERENCE', order_id FROM provider_differences
     UNION ALL
+    SELECT 'PROVIDER_DAY_MISSING',p.order_id FROM pending_provider_checks p
+        JOIN settlements s ON p.order_id=s.order_id JOIN payments pay ON pay.order_id=p.order_id
+        WHERE s.status IN ('SCHEDULED','HELD') AND (pay.approved_at AT TIME ZONE 'Asia/Seoul')::date
+            < (now() AT TIME ZONE 'Asia/Seoul')::date
+            AND COALESCE(pay.provider_code,'') NOT LIKE 'STUB%'
+    UNION ALL
     SELECT 'PAYOUT_RECOVERY_REQUIRED', id FROM settlements WHERE status='RECOVERY_REQUIRED'
     UNION ALL
     SELECT 'RETURN_OVERDUE',ticket_id FROM order_returns

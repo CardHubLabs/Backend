@@ -149,6 +149,7 @@ public class Payment {
     public void fail(String providerCode, Instant now) {
         requirePendingResolution();
         status = PaymentStatus.FAILED;
+        manualReviewRequired = false;
         this.providerCode = providerCode;
         lastReconciledAt = now;
         nextReconcileAt = null;

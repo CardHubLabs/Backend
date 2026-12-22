@@ -13,6 +13,14 @@ import java.time.LocalDate;
 public class ReconciliationWorker {
     private final ReconciliationService service;
     private final Clock clock;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
+
+    @Scheduled(cron="0 45 3-23/2 * * *",zone="Asia/Seoul")
+    public void retryMissingDays() {
+        // Limit backfill to keep the worker responsive during prolonged provider outages.
+        for (var day:db.queryForList("select day from missing_provider_days order by day limit 3",LocalDate.class))
+            service.sync(day,null);
+    }
 
     @Scheduled(cron="0 15 3 * * *",zone="Asia/Seoul")
     public void yesterday() {

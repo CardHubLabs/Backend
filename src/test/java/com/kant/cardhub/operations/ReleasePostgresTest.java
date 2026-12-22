@@ -317,6 +317,24 @@ class ReleasePostgresTest {
     }
 
     @Test
+    void onlyIndependentReviewOfExpiredMissingPaymentCanReleaseReservation() {
+        var order=draft(null);
+        var cmd=new PaymentCommand(buyer,order.getId(),"unknown_"+order.getId(),order.getOrderNo(),
+                order.getTotalAmount(),"idem-"+order.getId());
+        UUID id=payments.confirm(cmd).paymentId();
+        db.update("update payments set manual_review_required=true,confirm_attempt_count=10,provider_code='NOT_FOUND_PAYMENT' where id=?",id);
+        assertThatThrownBy(()->finalization.confirmFailure(admin,id,10,"PG-100","미승인")).isInstanceOf(IllegalStateException.class);
+        db.update("update orders set reservation_expires_at=now()-interval '1 hour' where id=?",order.getId());
+        assertThatThrownBy(()->finalization.confirmFailure(seller,id,10,"PG-100","미승인")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(()->finalization.confirmFailure(admin,id,9,"PG-100","미승인")).isInstanceOf(IllegalStateException.class);
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("RESERVED");
+        finalization.confirmFailure(admin,id,10,"PG-100","미승인 확인");
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("ACTIVE");
+        assertThat(state("select status from payments where id=?",id)).isEqualTo("FAILED");
+        assertThat(state("select action from admin_audit_logs where target_id=?",id)).isEqualTo("PAYMENT_FAILURE_VERIFIED");
+    }
+
+    @Test
     void staleWorkerOnlyResumesPreviouslyAuthorizedCancellations() {
         var order=draft(null);
         pay(order);
@@ -582,6 +600,24 @@ class ReleasePostgresTest {
             mappings.apply(target,json.readTree(source.replace("\"en\"","\"ja\"")));
             assertThat(references.get(ANCHOR,"PSA:10:")).isEmpty();
             assertThat(mappings.links(0).getFirst().lastError()).isEqualTo("IDENTITY_MISMATCH");
+        });
+    }
+
+    @Test
+    void payoutNeedsEveryCompletedDayAfterPayment() {
+        var order=draft(null);
+        confirm(order);
+        assertThatThrownBy(()->settlements.requireSynced(order.getId())).isInstanceOf(BusinessException.class);
+        tx.executeWithoutResult(status->{
+            status.setRollbackOnly();
+            db.update("update payments set approved_at=now()-interval '2 days' where order_id=?",order.getId());
+            var yesterday=java.time.LocalDate.now(ReconciliationService.SEOUL).minusDays(1);
+            String add="insert into reconciliation_days(day,checked_at,transaction_count) values(?,now(),0) on conflict do nothing";
+            db.update(add,yesterday.minusDays(1));
+            db.update("delete from reconciliation_days where day=?",yesterday);
+            assertThatThrownBy(()->settlements.requireSynced(order.getId())).isInstanceOf(BusinessException.class);
+            db.update(add,yesterday);
+            settlements.requireSynced(order.getId());
         });
     }
 
