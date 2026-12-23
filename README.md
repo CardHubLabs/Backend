@@ -1,8 +1,10 @@
 # CardHub Backend
 
+[V033–V039 백엔드 변경 내역과 신규 API](docs/backend-changes-v033-v039.md) · [프론트 연동 우선순위](docs/frontend-integration-guide.md)
+
 [등급별 참고가 수집·조회·운영 변경 내역](docs/reference-prices.md)
 
-[출시 준비 백엔드 변경 내역](docs/backend-release-implementation.md) · [프론트 개발 인수인계](docs/frontend-integration-guide.md)
+[V029–V031 출시 준비 백엔드 변경 내역](docs/backend-release-implementation.md)
 
 [이전 백엔드 변경 내역과 신규 API 21개](docs/backend-changes-2027-02.md) · [2027년 2월 정식 출시 준비 현황과 검증 절차](docs/release-2027-02.md)
 
