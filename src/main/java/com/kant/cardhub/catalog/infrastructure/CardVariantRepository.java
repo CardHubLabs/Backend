@@ -22,6 +22,38 @@ public interface CardVariantRepository extends JpaRepository<CardVariant, UUID> 
             """,nativeQuery=true)
     boolean inUse(UUID id);
 
+    java.util.Optional<CardVariant> findByOfficialVariantId(UUID id);
+
+    @Query(value="select exists(select 1 from listings where card_variant_id=:id)",nativeQuery=true)
+    boolean hasListings(UUID id);
+
+    interface EditionCandidate {
+        UUID getVariantId();
+        String getCardName();
+        String getSetName();
+        String getNumber();
+        String getVersion();
+        String getImageUrl();
+        UUID getTradingId();
+        boolean getHasListings();
+    }
+
+    @Query(value="""
+        select v.id as "variantId",coalesce(c.name_ko,c.name) as "cardName",s.name as "setName",
+            c.card_number as "number",v.version,v.image_url as "imageUrl",d.id as "tradingId",
+            exists(select from listings l where l.card_variant_id=v.id) as "hasListings"
+        from card_variants en join cards ec on ec.id=en.card_id join card_sets es on es.id=ec.card_set_id
+        join card_sets s on s.game_id=es.game_id join cards c on c.card_set_id=s.id
+        join card_variants v on v.card_id=c.id and v.version_type=en.version_type and v.print_type=en.print_type
+        left join card_variants d on d.english_variant_id=en.id and d.language=v.language and d.seller_declared
+        where en.id=:anchor and en.language='EN' and v.language=:language and not v.seller_declared
+          and v.english_variant_id is null and not exists(select from card_variants x where x.official_variant_id=v.id)
+          and ((:q='' and (c.card_number=ec.card_number or c.name_ko=ec.name_ko or c.name=ec.name))
+               or (:q<>'' and cardhub_matches(:q,concat_ws(' ',c.name,c.name_ko,c.card_number,v.version,s.name))))
+        order by (c.card_number=ec.card_number) desc nulls last,c.name,v.id limit 50
+        """,nativeQuery=true)
+    List<EditionCandidate> candidates(UUID anchor,String language,String q);
+
     List<CardVariant> findAllByCardIdOrderByLanguageAscVersionAsc(UUID cardId);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from CardVariant v where v.id=:id")

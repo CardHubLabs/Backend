@@ -37,7 +37,7 @@ public class MarketSegments {
                   AND grading_grade IS NOT DISTINCT FROM ? AND grading_label IS NOT DISTINCT FROM ?
                 GROUP BY day ORDER BY day
                 """, (rs, index) -> new HistoryPoint(rs.getObject("day", LocalDate.class), rs.getLong("median"), rs.getLong("volume")),
-                variantId, Timestamp.from(now.minus(Duration.ofDays(90))), Timestamp.from(now), condition, company, grade, label);
+                variantId, Timestamp.from(now.atZone(SEOUL).toLocalDate().minusDays(89).atStartOfDay(SEOUL).toInstant()), Timestamp.from(now), condition, company, grade, label);
         return new History(now.atZone(SEOUL).toLocalDate(), points);
     }
     public List<Segment> get(UUID variantId) {

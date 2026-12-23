@@ -37,7 +37,7 @@ public class ShipmentTrackingFinalizer {
         this.clock = clock;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void apply(UUID shipmentId, ShipmentTrackingPort.TrackingResult result) {
         Shipment snapshot = shipmentRepository.findById(shipmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found: " + shipmentId));

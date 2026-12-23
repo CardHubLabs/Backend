@@ -145,6 +145,32 @@ class MarketplacePostgresTest {
         assertThat(manga.items()).isEmpty();
     }
 
+    @Autowired com.kant.cardhub.catalog.api.EditionReviewController editions;
+
+    @Test
+    @Transactional
+    void officialLinkKeepsTradingIdentityAndRequiresExplicitReview() {
+        UUID actor=user();
+        UUID game=jdbc.queryForObject("select id from card_games where code='POKEMON'",UUID.class);
+        var set=catalog.createSet(actor,game,"Verification","VERIFICATION",null);
+        var card=catalog.createCard(actor,set.id(),"Review card","001",null,null,null,"R");
+        var en=catalog.createVariant(actor,card.id(),"EN","Normal","R",null,VersionType.NORMAL,PrintType.HOLO,true);
+        var ja=catalog.createVariant(actor,card.id(),"JA","Normal","R",null,VersionType.NORMAL,PrintType.HOLO,true);
+        UUID trading=catalog.tradingEdition(en.id(),CardLanguage.JA);
+        assertThat(editions.candidates(en.id(),CardLanguage.JA,"Review card").data())
+            .anyMatch(row->row.getVariantId().equals(ja.id()) && row.getTradingId().equals(trading));
+        prices.put(ja.id(),"CARDMARKET","EUR","TREND","proof",BigDecimal.TEN,Instant.now().minusSeconds(2),"*","JA");
+        assertThat(prices.get(trading)).isEmpty();
+        editions.verify(actor,trading,new com.kant.cardhub.catalog.api.EditionReviewController.Review(ja.id(),"발행사 도감 확인"));
+        assertThat(catalog.tradingEdition(en.id(),CardLanguage.JA)).isEqualTo(trading);
+        assertThat(catalog.variantEditions(ja.id())).anyMatch(v->ja.id().equals(v.officialVariantId()));
+        assertThat(prices.get(trading)).hasSize(1);
+        assertThat(market.priceGuide(trading).data().segments()).hasSize(1);
+        assertThat(prices.get(en.id())).isEmpty();
+        editions.verify(actor,trading,new com.kant.cardhub.catalog.api.EditionReviewController.Review(null,"연결 취소"));
+        assertThat(prices.get(trading)).isEmpty();
+    }
+
     @ParameterizedTest
     @EnumSource(GameCode.class)
     @Transactional
@@ -306,6 +332,28 @@ class MarketplacePostgresTest {
         node.put("date_scraped","02/30/2025");
         onePiece.apply(onePiece.start(),snapshot,OnePieceSnapshot.prepare(snapshot,mapper));
         assertThat(market.priceGuide(variant).data().segments()).isEmpty();
+    }
+
+    @Test
+    void automaticFinishDoesNotMasqueradeAsNormalAndStampPrintingsAreDistinct() {
+        UUID run=store.startRun();
+        queue(run,"auto-print");
+        var guessed=detail("auto-print");
+        guessed.putArray("variants_detailed").addObject().put("variantId","generated").put("type","normal");
+        store.applyCard(run,"EN","auto-print-001",guessed);
+        UUID id=jdbc.queryForObject("select card_id from tcgdex_cards where source_id='auto-print-001'",UUID.class);
+        var variant=catalog.card(id).variants().getFirst();
+        assertThat(variant.listable()).isTrue();
+        assertThat(variant.printType()).isEqualTo(PrintType.UNKNOWN);
+        queue(run,"stamp-print");
+        var card=detail("stamp-print");
+        var rows=card.putArray("variants_detailed");
+        rows.addObject().put("variantId","base-first").put("type","holo").put("stamp","first edition");
+        rows.addObject().put("variantId","base-unlimited").put("type","holo");
+        store.applyCard(run,"EN","stamp-print-001",card);
+        UUID second=jdbc.queryForObject("select card_id from tcgdex_cards where source_id='stamp-print-001'",UUID.class);
+        assertThat(catalog.card(second).variants()).hasSize(2)
+            .anyMatch(v->v.gameAttributes().contains("first edition"));
     }
 
     @Test

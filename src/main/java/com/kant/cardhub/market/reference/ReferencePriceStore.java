@@ -54,9 +54,10 @@ public class ReferencePriceStore {
             SELECT p.*,fx.krw_rate,fx.rate_date,null AS source_name FROM reference_prices p
             JOIN card_variants v ON v.id=p.variant_id AND p.price_language=v.language
             LEFT JOIN fx_rates fx ON fx.currency=p.currency
-            WHERE variant_id=? AND segment=? AND provider IN ('OPTCG','CARDMARKET','TCGGRAPH')
+            WHERE (p.variant_id=? OR p.variant_id=(select official_id from verified_edition_sources where trading_id=?))
+              AND segment=? AND provider IN ('OPTCG','CARDMARKET','TCGGRAPH')
               AND source_updated_at<=current_timestamp ORDER BY provider,price_kind
-            """,(rs,n)->quote(rs),variant,segment);
+            """,(rs,n)->quote(rs),variant,variant,segment);
     }
 
     Quote quote(ResultSet rs) throws SQLException {

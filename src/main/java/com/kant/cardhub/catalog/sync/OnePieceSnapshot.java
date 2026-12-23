@@ -57,6 +57,9 @@ public final class OnePieceSnapshot {
                 JsonNode value = row.get(field);
                 if (value != null && !value.isNull()) attributes.set(field, value);
             }
+            if (normalized.matches(".*\\bsp\\b.*") || normalized.contains("special rare"))
+                attributes.put("special",true);
+            if (normalized.contains("reprint")) attributes.put("reprint",true);
             Printing current = new Printing(key, source.setCode(), source.setName(), number, name, imageId,
                     image, rarity, null, attributes.toString(), version, print, payload);
             Printing previous = unique.putIfAbsent(key, current);

@@ -3,7 +3,6 @@ package com.kant.cardhub.payment.application;
 import com.kant.cardhub.payment.application.port.PaymentGateway;
 import com.kant.cardhub.payment.domain.Payment;
 import com.kant.cardhub.payment.domain.PaymentStatus;
-
 import com.kant.cardhub.payment.infrastructure.PaymentRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -41,7 +40,7 @@ public class PaymentApplicationService {
         PaymentPreparationService.Preparation preparation = preparationService.prepare(command);
         if (!preparation.callGateway()) {
             Payment existing = paymentRepository.findById(preparation.paymentId()).orElseThrow();
-            return new PaymentResult(existing.getId(), existing.getOrderId(), existing.getStatus());
+            return PaymentResult.from(existing);
         }
         PaymentGateway.PaymentGatewayResult gatewayResult;
         try {
@@ -57,7 +56,7 @@ public class PaymentApplicationService {
         PaymentPreparationService.RetryAttempt retry = preparationService.prepareReconcile(paymentId);
         Payment snapshot = retry.payment();
         if (!retry.callGateway()) {
-            return new PaymentResult(snapshot.getId(), snapshot.getOrderId(), snapshot.getStatus());
+            return PaymentResult.from(snapshot);
         }
         PaymentGateway.PaymentGatewayResult result;
         try {
@@ -87,6 +86,6 @@ public class PaymentApplicationService {
         if (!payment.getBuyerId().equals(buyerId)) {
             throw new SecurityException("Only the buyer may view payment details");
         }
-        return new PaymentResult(payment.getId(), payment.getOrderId(), payment.getStatus());
+        return PaymentResult.from(payment);
     }
 }

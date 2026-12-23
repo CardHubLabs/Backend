@@ -144,6 +144,8 @@ class ReleasePostgresTest {
                 .andExpect(jsonPath("$.data.order.shippingAddressSnapshot").doesNotExist());
         mvc.perform(get("/api/v1/market/cards/batch?variantIds="+ANCHOR)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/users/me/listings?status=BAD").with(member)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/listings").with(member).contentType("text/plain").content("invalid"))
+                .andExpect(status().isUnsupportedMediaType());
         orders.cancel(buyer,order.getId());
         var verify="/api/v1/admin/verified-prices/"+ANCHOR+"/editions/EN";
         mvc.perform(put(verify).with(member).contentType("application/json").content("{}"))
@@ -391,6 +393,17 @@ class ReleasePostgresTest {
         return buffer.toByteArray();
     }
 
+    @Autowired com.kant.cardhub.storage.infrastructure.UploadSessionRepository sessions;
+    @Test
+    void staleUploadScanIncludesPendingAndUnattachedVerifiedPhotos() throws Exception {
+        UUID verified=upload(51);
+        UUID pending=uploads.presign(seller,"pending.png","image/png",png(1).length).uploadSessionId();
+        tx.executeWithoutResult(status->{
+            var due=sessions.lockExpiredPending(Instant.now().plusSeconds(90000),500);
+            assertThat(due).extracting(s->s.getId()).contains(verified,pending);
+        });
+    }
+
     private UUID upload(int color) throws Exception {
         byte[] image=png(color);
         var target=uploads.presign(seller,"test.png","image/png",image.length);
@@ -488,6 +501,48 @@ class ReleasePostgresTest {
                 .extracting(AddressController.Saved::id).containsExactly(other);
         addresses.delete(buyer,other);
         assertThat(addresses.list(buyer).data().getFirst().isDefault()).isTrue();
+    }
+
+    @Test
+    void sharedTrackingRequiresTheSameSellerBuyerAndDestination() {
+        String tracking="1"+System.nanoTime();
+        var first=draft(null);
+        pay(first);
+        shipping.register(seller,first.getId(),"kr.cjlogistics",tracking);
+        for (String address:List.of("Seoul test address","Different address")) {
+            UUID item=UUID.randomUUID();
+            db.update("""
+                insert into listings(id,seller_id,card_variant_id,card_condition,price,shipping_fee,status,version,created_at,updated_at)
+                values(?,?,?,'NEAR_MINT',10000,3000,'ACTIVE',0,now(),now())
+                """,item,seller,ANCHOR);
+            var next=orders.createSingle(buyer,item,null,address);
+            pay(next);
+            if (address.startsWith("Seoul")) {
+                assertThat(shipping.register(seller,next.getId(),"kr.cjlogistics",tracking).getTrackingNumber())
+                        .isEqualTo(tracking);
+            } else {
+                assertThatThrownBy(()->shipping.register(seller,next.getId(),"kr.cjlogistics",tracking))
+                        .isInstanceOf(IllegalStateException.class);
+                assertThat(state("select status from orders where id=?",next.getId())).isEqualTo("PAID");
+            }
+        }
+    }
+
+    @Test
+    void repeatedUncertainRefundNeedsManualReviewWithoutChangingItsIdempotencyKey() {
+        var order=draft(null);
+        pay(order);
+        var id=requests.cancelSale(seller,order.getId(),"재고 부족").getId();
+        for (int i=0;i<10;i++) {
+            assertThat(refunds.prepare(id).attempt()).isOne();
+            refunds.finalizeRefund(id,1,PaymentGateway.PaymentGatewayResult.unknown("TIMEOUT"));
+        }
+        db.update("update refunds set updated_at=now()-interval '1 hour' where id=?",id);
+        assertThat(processor.findRecoverable(500)).doesNotContain(id);
+        processor.recover(id);
+        assertThat(state("select status from refunds where id=?",id)).isEqualTo("UNKNOWN");
+        assertThat(processor.approve(id)).isEqualTo(RefundStatus.APPROVED);
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("REFUNDED");
     }
 
     @Test

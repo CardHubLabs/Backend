@@ -20,7 +20,6 @@ import com.kant.cardhub.storage.application.UploadView;
 import com.kant.cardhub.user.application.ActiveUserLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

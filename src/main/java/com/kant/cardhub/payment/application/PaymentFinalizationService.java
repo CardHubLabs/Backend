@@ -54,7 +54,7 @@ public class PaymentFinalizationService {
                 .orElseThrow(() -> new IllegalArgumentException("Payment not found: " + paymentId));
         if (payment.getStatus() == com.kant.cardhub.payment.domain.PaymentStatus.APPROVED
                 || payment.getStatus() == com.kant.cardhub.payment.domain.PaymentStatus.FAILED) {
-            return toResult(payment);
+            return PaymentResult.from(payment);
         }
         Order order = orderRepository.findByIdForUpdate(payment.getOrderId())
                 .orElseThrow(() -> new IllegalStateException("Payment order no longer exists"));
@@ -62,7 +62,7 @@ public class PaymentFinalizationService {
         if (gatewayResult.status()==PaymentGateway.ResultStatus.DECLINED && gatewayResult.identityValidationRequired()
                 && !payment.providerIdentityMatches(gatewayResult.paymentKey(),gatewayResult.orderId(),gatewayResult.totalAmount())) {
             payment.requireManualReview("PROVIDER_IDENTITY_MISMATCH",now);
-            return toResult(payment);
+            return PaymentResult.from(payment);
         }
         switch (gatewayResult.status()) {
             case APPROVED -> {
@@ -78,7 +78,7 @@ public class PaymentFinalizationService {
                     payment.unknown(
                             "PROVIDER_IDENTITY_MISMATCH", gatewayResult.providerStatus(),
                             gatewayResult.method(), gatewayResult.easyPayProvider(), now, true);
-                    return toResult(payment);
+                    return PaymentResult.from(payment);
                 }
                 listingReservationPort.markSold(OrderApplicationService.listingIds(order), order.getId());
                 payment.approve(
@@ -100,7 +100,7 @@ public class PaymentFinalizationService {
                     gatewayResult.providerCode(), gatewayResult.providerStatus(),
                     gatewayResult.method(), gatewayResult.easyPayProvider(), now, false);
         }
-        return toResult(payment);
+        return PaymentResult.from(payment);
     }
 
     // A 404 is insufficient. The reviewer must supply the separate provider investigation reference.
@@ -119,7 +119,4 @@ public class PaymentFinalizationService {
         apply(id,PaymentGateway.PaymentGatewayResult.declined("MANUAL_PROVIDER_FAILURE"));
     }
 
-    private static PaymentResult toResult(Payment payment) {
-        return new PaymentResult(payment.getId(), payment.getOrderId(), payment.getStatus());
-    }
 }

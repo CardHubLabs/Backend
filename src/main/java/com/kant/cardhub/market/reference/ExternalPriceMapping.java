@@ -16,21 +16,13 @@ public final class ExternalPriceMapping {
             DateTimeFormatter.ofPattern("M/d/uuuu").withResolverStyle(ResolverStyle.STRICT);
     private ExternalPriceMapping() {}
     public static void pokemon(ReferencePriceStore store,UUID variant,String language,JsonNode printing,String finish,boolean uniqueProductFinish,boolean foilBucketUnambiguous) {
-        store.attempted("TCGPLAYER"); store.attempted("CARDMARKET");
+        store.attempted("CARDMARKET");
         JsonNode pricing=printing.path("pricing"), ids=printing.path("thirdParty");
-        JsonNode tcg=pricing.path("tcgplayer");
         String bucket=switch(finish){case "NORMAL"->"normal";case "HOLO"->"holofoil";case "REVERSE_HOLO"->"reverse-holofoil";default->null;};
         // Flags alone cannot identify edition+finish. Detailed stamps are retained but not used to invent prices.
         if(bucket==null || printing.hasNonNull("stamp") || printing.hasNonNull("foil") || printing.hasNonNull("stamps")
                 || "generated".equals(printing.path("variantId").asText()) || printing.hasNonNull("subtype")
                 || !"standard".equals(printing.path("size").asText("standard"))) return;
-        if ("EN".equals(language)) {
-            JsonNode price=tcg.path(bucket);
-            if(price.isMissingNode() && finish.equals("HOLO")) price=tcg.path("holo");
-            String product=ids.path("tcgplayer").asText("");
-            if("USD".equals(tcg.path("unit").asText())&&!product.isEmpty()&&product.equals(price.path("productId").asText("")))
-                store.put(variant,"TCGPLAYER","USD","MARKET",product,decimal(price.get("marketPrice")),instant(tcg.get("updated")),"*",language);
-        }
         JsonNode cm=pricing.path("cardmarket");
         String product=ids.path("cardmarket").asText("");
         // Language of the catalogue page is not proof of the language of a Cardmarket price.

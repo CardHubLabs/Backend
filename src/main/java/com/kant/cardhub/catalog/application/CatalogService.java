@@ -225,7 +225,7 @@ public class CatalogService {
     }
 
     public List<CatalogView.PrintingEdition> variantEditions(UUID variantId) {
-        CardVariant selected = requireVariant(variantId);
+        CardVariant selected = variantRepository.findByOfficialVariantId(variantId).orElseGet(()->requireVariant(variantId));
         CardVariant english = selected;
         if (selected.getLanguage() != CardLanguage.EN) {
             UUID englishId = selected.getEnglishVariantId();
@@ -250,9 +250,14 @@ public class CatalogService {
     @Transactional
     public CatalogView.PrintingEdition setEnglishEdition(UUID adminId, UUID variantId, UUID englishVariantId) {
         CardVariant variant = requireVariant(variantId);
-        if (variant.isSellerDeclared()) throw new BusinessException(ErrorCode.CONFLICT, "거래용 판본의 연결은 고정됩니다.");
+        if (variant.isSellerDeclared() || variantRepository.findByOfficialVariantId(variantId).isPresent())
+            throw new BusinessException(ErrorCode.CONFLICT, "거래용 판본의 연결은 고정됩니다.");
         if (englishVariantId != null) {
-            CardVariant english = requireVariant(englishVariantId);
+            CardVariant english = variantRepository.lockPrinting(englishVariantId)
+                    .orElseThrow(()->notFound("영문판을 찾을 수 없습니다."));
+            if (variantRepository.findAllByEnglishVariantId(englishVariantId).stream().anyMatch(
+                    v->v.getLanguage()==variant.getLanguage() && !v.getId().equals(variantId)))
+                throw new BusinessException(ErrorCode.CONFLICT,"이미 연결된 판본이 있습니다. 운영자 판본 검증을 이용해 주세요.");
             if (!matchesEnglishEdition(english, variant, variantRepository.gameIdOf(englishVariantId))) {
                 throw new BusinessException(ErrorCode.VALIDATION_ERROR, "같은 게임과 판형의 영문판을 지정해 주세요.");
             }
@@ -269,7 +274,7 @@ public class CatalogService {
     }
 
     private static CatalogView.PrintingEdition toPrintingEdition(CardVariant variant) {
-        return new CatalogView.PrintingEdition(variant.getLanguage(), variant.getCardId(), variant.getId(), variant.isSellerDeclared());
+        return new CatalogView.PrintingEdition(variant.getLanguage(), variant.getCardId(), variant.getId(), variant.isSellerDeclared(),variant.getOfficialVariantId());
     }
     @Transactional
     public CatalogView.CardDetail prepare(UUID cardId) {
@@ -303,6 +308,8 @@ public class CatalogService {
     public void requireListable(UUID variantId) {
         CardVariant variant = variantRepository.findById(variantId)
                 .orElseThrow(() -> notFound("카드 variant를 찾을 수 없습니다."));
+        if (variantRepository.findByOfficialVariantId(variantId).isPresent())
+            throw new BusinessException(ErrorCode.CONFLICT,"검증된 거래용 판본으로 등록해 주세요.");
         if (!variant.isListable() || !"READY".equals(cardRepository.findById(variant.getCardId()).orElseThrow().getDetailStatus())) {
             throw new BusinessException(
                     ErrorCode.BUSINESS_RULE_VIOLATION,
@@ -448,7 +455,7 @@ public class CatalogService {
         boolean changed = !variant.getLanguage().name().equalsIgnoreCase(language) || !variant.getVersion().equals(version)
                 || variant.getVersionType()!=versionType || variant.getPrintType()!=printType;
         if (variant.isSellerDeclared() || changed && (variant.getEnglishVariantId()!=null ||
-                !variantRepository.findAllByEnglishVariantId(variantId).isEmpty() || variantRepository.inUse(variantId)))
+                !variantRepository.findAllByEnglishVariantId(variantId).isEmpty() || variantRepository.inUse(variantId) || variantRepository.findByOfficialVariantId(variantId).isPresent()))
             throw new BusinessException(ErrorCode.CONFLICT,"연결됐거나 거래에 사용한 판본 정보는 변경할 수 없습니다.");
         variant.update(
                 language, version, rarity, imageUrl, versionType, printType, listable, clock.instant()

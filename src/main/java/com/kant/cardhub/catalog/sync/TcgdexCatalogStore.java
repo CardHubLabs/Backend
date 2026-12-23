@@ -322,10 +322,15 @@ public class TcgdexCatalogStore {
                     INSERT INTO card_variants(id,card_id,language,version,rarity,image_url,version_type,print_type,is_listable,source_image_id,game_attributes,created_at,updated_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,variant,card,language,"TCGDEX:"+p.key(),rarity,image==null?null:image+"/high.webp",
-                    p.finish().equals("UNKNOWN")?"UNKNOWN":"NORMAL",p.finish(),p.listable(),id,evidence.toString(),now(),now());
+                    p.finish().equals("UNKNOWN")?"UNKNOWN":"NORMAL",p.generated()?"UNKNOWN":p.finish(),p.listable(),id,evidence.toString(),now(),now());
                 jdbc.update("INSERT INTO catalog_source_variants(source,source_key,variant_id,source_name) VALUES(?,?,?,?)",SOURCE,key,variant,name);
             } else {
                 variant=mapped.getFirst();
+                String oldAttributes=jdbc.queryForObject("SELECT game_attributes FROM card_variants WHERE id=?",String.class,variant);
+                boolean wasGenerated=oldAttributes!=null && oldAttributes.contains("\"variantId\":\"generated\"");
+                if (p.generated()!=wasGenerated && (p.generated() || wasGenerated)) {
+                    review(run,key,"Generated printing changed identity",detail.toString());reviews++;continue;
+                }
                 UUID mappedCard=jdbc.queryForObject("SELECT card_id FROM card_variants WHERE id=?",UUID.class,variant);
                 if(!card.equals(mappedCard)){review(run,key,"Mapped variant belongs to a different card",detail.toString());reviews++;continue;}
                 jdbc.update("UPDATE card_variants SET rarity=COALESCE(?,rarity),image_url=COALESCE(?,image_url),game_attributes=?,source_image_id=?,updated_at=? WHERE id=?",
@@ -345,7 +350,9 @@ public class TcgdexCatalogStore {
         return new Outcome(1,reviews);
     }
 
-    private record Printing(String key,String finish,boolean listable,JsonNode detail,boolean uniqueProductFinish,boolean foilBucketUnambiguous) {}
+    private record Printing(String key,String finish,boolean listable,JsonNode detail,boolean uniqueProductFinish,boolean foilBucketUnambiguous) {
+        boolean generated() { return detail!=null && "generated".equalsIgnoreCase(detail.path("variantId").asText()); }
+    }
     private List<Printing> printings(JsonNode detail) {
         List<Printing> result=new ArrayList<>();JsonNode detailed=detail.path("variants_detailed");
         if(detailed.isArray()&&!detailed.isEmpty()) {

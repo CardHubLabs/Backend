@@ -59,7 +59,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                               from users
                              where id in (:participantIds)
                              order by id
-                             for update
+                             for no key update
                             """)
                     .setParameter("participantIds", participantIds)
                     .getResultList();
@@ -90,7 +90,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                           join cards c on c.id = cv.card_id
                          where l.id in (:listingIds)
                          order by l.id
-                         for update
+                         for update of l
                         """)
                 .setParameter("listingIds", listingIds)
                 .getResultList();
