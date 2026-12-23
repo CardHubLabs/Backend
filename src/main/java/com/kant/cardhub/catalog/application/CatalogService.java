@@ -17,6 +17,7 @@ import com.kant.cardhub.common.error.ErrorCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
+import com.kant.cardhub.catalog.infrastructure.CatalogSearch;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +30,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -38,7 +40,9 @@ import java.util.stream.Collectors;
 public class CatalogService {
 
     private static final Logger audit = LoggerFactory.getLogger("CARDHUB_ADMIN_AUDIT");
-    private static final UUID NO_SET = new UUID(0, 0);
+    private CatalogSearch catalogSearch;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setCatalogSearch(CatalogSearch catalogSearch) { this.catalogSearch = catalogSearch; }
 
     private final CardGameRepository gameRepository;
     private final CardSetRepository setRepository;
@@ -105,56 +109,36 @@ public class CatalogService {
         }
         String searchText = query == null ? "" : query.strip();
         String rarityCode = rarity == null ? "" : rarity.strip().toUpperCase(Locale.ROOT);
-        var result = cardRepository.search(!scope.isEmpty(), scope.isEmpty() ? List.of(NO_SET) : scope,
-                gameCode, searchText, rarityCode, language, language == null ? "" : CatalogPacks.sourcePrefix(language), versionType,
-                onlyListed, minPrice, maxPrice, sort, PageRequest.of(page, size));
-        var setIds = result.getContent().stream().map(row -> row.getCard().getCardSetId()).distinct().toList();
-        var sets = byId(setRepository.findAllById(setIds), CardSet::getId);
+        var result = catalogSearch.find(scope,gameCode,searchText,rarityCode,language,
+                language == null ? "" : CatalogPacks.sourcePrefix(language),versionType,onlyListed,minPrice,maxPrice,sort,page,size);
+        var cardIds = result.rows().stream().map(CatalogSearch.Row::card).toList();
+        var cards = byId(cardRepository.findAllById(cardIds), Card::getId);
+        var sets = byId(setRepository.findAllById(cards.values().stream().map(Card::getCardSetId).distinct().toList()), CardSet::getId);
         var games = byId(gameRepository.findAllById(sets.values().stream().map(CardSet::getGameId).distinct().toList()), CardGame::getId);
-        var cardIds = result.getContent().stream().map(row -> row.getCard().getId()).toList();
-        var asks = language==CardLanguage.EN || packKey == null || cardIds.isEmpty() ? Map.<UUID, Map<CardLanguage, CatalogView.EditionAsk>>of()
-                : asksByEdition(cardRepository.activeAsks(cardIds, versionType, language));
-        var printings = cardIds.isEmpty() ? Map.<UUID, List<CardVariant>>of()
-                : cardRepository.editionPrintings(cardIds, language, versionType).stream()
-                        .collect(Collectors.groupingBy(CardVariant::getCardId));
-        var anchors=printings.values().stream().flatMap(List::stream).map(CardVariant::getId).toList();
-        var printingAsks=language==CardLanguage.EN && !anchors.isEmpty()
-                ? asksByEdition(cardRepository.asksForPrintings(anchors))
-                : Map.<UUID,Map<CardLanguage,CatalogView.EditionAsk>>of();
-        return new CatalogView.Page<>(
-                result.getContent().stream().map(row -> {
-                    Card card = row.getCard();
-                    CardSet set = sets.get(card.getCardSetId());
-                    GameCode game = games.get(set.getGameId()).getCode();
-                    var printing = displayPrinting(card, printings.getOrDefault(card.getId(), List.of()),
-                            language != null || versionType != null);
-                    var editionAsks = List.copyOf((language==CardLanguage.EN && printing!=null
-                            ? printingAsks.getOrDefault(printing.getId(),Map.of())
-                            : asks.getOrDefault(card.getId(), Map.of())).values());
-                    boolean showSourceImage = language == null || language == CatalogPacks.sourceLanguage(set);
-                    String image = printing != null ? printing.getImageUrl() : showSourceImage ? card.getImageUrl() : null;
-                    String preview = image != null && image.equals(card.getImageUrl()) && card.getThumbnailUrl() != null
-                            ? card.getThumbnailUrl() : thumbnail(image);
-                    return new CatalogView.CardSummary(
-                            card.getId(), set.getId(), card.getName(), card.getCardNumber(), card.getNameKo(), card.getNameEn(),
-                            card.getNameJa(), printing != null && printing.getRarity() != null ? printing.getRarity() : card.getRarity(),
-                            card.getDetailStatus(), image, preview,
-                            game, set.getName(), row.getLowestAsk(), catalogPacks.name(game, set), editionAsks,
-                            printing == null ? null : printing.getId());
-                }).toList(),
-                result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()
-        );
-    }
-
-    private static CardVariant displayPrinting(Card card, List<CardVariant> candidates, boolean filtered) {
-        var matchingImage = candidates.stream()
-                .filter(variant -> variant.getImageUrl() != null && variant.getImageUrl().equals(card.getImageUrl()))
-                .toList();
-        if (matchingImage.size() == 1) return matchingImage.getFirst();
-        if (filtered && !candidates.isEmpty()) {
-            return matchingImage.isEmpty() ? candidates.getFirst() : matchingImage.getFirst();
-        }
-        return card.getImageUrl() == null && candidates.size() == 1 ? candidates.getFirst() : null;
+        var ids = result.rows().stream().map(CatalogSearch.Row::printing).filter(Objects::nonNull).toList();
+        var variants = byId(variantRepository.findAllById(ids), CardVariant::getId);
+        var allAsks = ids.isEmpty() ? Map.<UUID,Map<CardLanguage,CatalogView.EditionAsk>>of()
+                : asksByEdition(cardRepository.asksForPrintings(ids));
+        var items = result.rows().stream().map(row -> {
+            Card card = cards.get(row.card());
+            CardSet set = sets.get(card.getCardSetId());
+            GameCode game = games.get(set.getGameId()).getCode();
+            CardVariant printing = row.printing() == null ? null : variants.get(row.printing());
+            var editionAsks = printing == null ? List.<CatalogView.EditionAsk>of()
+                    : allAsks.getOrDefault(printing.getId(),Map.of()).values().stream()
+                        .filter(a -> language==CardLanguage.EN || a.variantId().equals(printing.getId())).toList();
+            String image = printing == null ? card.getImageUrl() : printing.getImageUrl();
+            String preview = image!=null && image.equals(card.getImageUrl()) && card.getThumbnailUrl()!=null
+                    ? card.getThumbnailUrl() : thumbnail(image);
+            String source = printing==null ? null : printing.getSourceName();
+            return new CatalogView.CardSummary(card.getId(),set.getId(),card.getName(),card.getCardNumber(),
+                    card.getNameKo(),card.getNameEn(),card.getNameJa(),
+                    printing!=null && printing.getRarity()!=null ? printing.getRarity() : card.getRarity(),
+                    card.getDetailStatus(),image,preview,game,set.getName(),row.price(),catalogPacks.name(game,set),
+                    editionAsks,row.printing(),printing==null?null:printing.getVersionType(),
+                    printing==null?null:printing.getPrintType(),source);
+        }).toList();
+        return new CatalogView.Page<>(items,page,size,result.total(),(int)((result.total()+size-1)/size));
     }
 
     private static Map<UUID, Map<CardLanguage, CatalogView.EditionAsk>> asksByEdition(List<CardRepository.Ask> rows) {
@@ -241,7 +225,7 @@ public class CatalogService {
     }
 
     public List<CatalogView.PrintingEdition> variantEditions(UUID variantId) {
-        CardVariant selected = requireVariant(variantId);
+        CardVariant selected = variantRepository.findByOfficialVariantId(variantId).orElseGet(()->requireVariant(variantId));
         CardVariant english = selected;
         if (selected.getLanguage() != CardLanguage.EN) {
             UUID englishId = selected.getEnglishVariantId();
@@ -266,9 +250,14 @@ public class CatalogService {
     @Transactional
     public CatalogView.PrintingEdition setEnglishEdition(UUID adminId, UUID variantId, UUID englishVariantId) {
         CardVariant variant = requireVariant(variantId);
-        if (variant.isSellerDeclared()) throw new BusinessException(ErrorCode.CONFLICT, "거래용 판본의 연결은 고정됩니다.");
+        if (variant.isSellerDeclared() || variantRepository.findByOfficialVariantId(variantId).isPresent())
+            throw new BusinessException(ErrorCode.CONFLICT, "거래용 판본의 연결은 고정됩니다.");
         if (englishVariantId != null) {
-            CardVariant english = requireVariant(englishVariantId);
+            CardVariant english = variantRepository.lockPrinting(englishVariantId)
+                    .orElseThrow(()->notFound("영문판을 찾을 수 없습니다."));
+            if (variantRepository.findAllByEnglishVariantId(englishVariantId).stream().anyMatch(
+                    v->v.getLanguage()==variant.getLanguage() && !v.getId().equals(variantId)))
+                throw new BusinessException(ErrorCode.CONFLICT,"이미 연결된 판본이 있습니다. 운영자 판본 검증을 이용해 주세요.");
             if (!matchesEnglishEdition(english, variant, variantRepository.gameIdOf(englishVariantId))) {
                 throw new BusinessException(ErrorCode.VALIDATION_ERROR, "같은 게임과 판형의 영문판을 지정해 주세요.");
             }
@@ -285,7 +274,7 @@ public class CatalogService {
     }
 
     private static CatalogView.PrintingEdition toPrintingEdition(CardVariant variant) {
-        return new CatalogView.PrintingEdition(variant.getLanguage(), variant.getCardId(), variant.getId(), variant.isSellerDeclared());
+        return new CatalogView.PrintingEdition(variant.getLanguage(), variant.getCardId(), variant.getId(), variant.isSellerDeclared(),variant.getOfficialVariantId());
     }
     @Transactional
     public CatalogView.CardDetail prepare(UUID cardId) {
@@ -319,6 +308,8 @@ public class CatalogService {
     public void requireListable(UUID variantId) {
         CardVariant variant = variantRepository.findById(variantId)
                 .orElseThrow(() -> notFound("카드 variant를 찾을 수 없습니다."));
+        if (variantRepository.findByOfficialVariantId(variantId).isPresent())
+            throw new BusinessException(ErrorCode.CONFLICT,"검증된 거래용 판본으로 등록해 주세요.");
         if (!variant.isListable() || !"READY".equals(cardRepository.findById(variant.getCardId()).orElseThrow().getDetailStatus())) {
             throw new BusinessException(
                     ErrorCode.BUSINESS_RULE_VIOLATION,
@@ -464,7 +455,7 @@ public class CatalogService {
         boolean changed = !variant.getLanguage().name().equalsIgnoreCase(language) || !variant.getVersion().equals(version)
                 || variant.getVersionType()!=versionType || variant.getPrintType()!=printType;
         if (variant.isSellerDeclared() || changed && (variant.getEnglishVariantId()!=null ||
-                !variantRepository.findAllByEnglishVariantId(variantId).isEmpty() || variantRepository.inUse(variantId)))
+                !variantRepository.findAllByEnglishVariantId(variantId).isEmpty() || variantRepository.inUse(variantId) || variantRepository.findByOfficialVariantId(variantId).isPresent()))
             throw new BusinessException(ErrorCode.CONFLICT,"연결됐거나 거래에 사용한 판본 정보는 변경할 수 없습니다.");
         variant.update(
                 language, version, rarity, imageUrl, versionType, printType, listable, clock.instant()
@@ -511,7 +502,7 @@ public class CatalogService {
         return new CatalogView.CardSummary(
                 card.getId(), card.getCardSetId(), card.getName(), card.getCardNumber(),
                 card.getNameKo(), card.getNameEn(), card.getNameJa(), card.getRarity(),
-                card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(), null, null, null, null, List.of(), null
+                card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(), null, null, null, null, List.of(), null, null, null, null
         );
     }
 
@@ -520,7 +511,7 @@ public class CatalogService {
                 variant.getId(), variant.getLanguage(), variant.isSellerDeclared()?variant.getVersionType().name():variant.getVersion(), variant.getRarity(), variant.getImageUrl(),
                 variant.getCardId(), variant.getVersionType(), variant.getPrintType(), variant.isListable(),
                 variant.getSourceImageId(), variant.getEffect(), variant.getGameAttributes(), thumbnail(variant.getImageUrl()),
-                variant.isSellerDeclared(), variant.getLanguage()==CardLanguage.EN ? variant.getId() : variant.getEnglishVariantId()
+                variant.isSellerDeclared(), variant.getLanguage()==CardLanguage.EN ? variant.getId() : variant.getEnglishVariantId(), variant.getSourceName()
         );
     }
 

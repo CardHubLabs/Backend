@@ -97,8 +97,8 @@ public class OnePieceCatalogStore {
                 card = jdbc.queryForObject("SELECT id FROM cards WHERE card_set_id = ? AND card_number = ?", UUID.class, set, p.number());
             }
             if (updatedCards.add(card.toString())) {
-                jdbc.update("UPDATE cards SET name_en = ?, rarity = ?, updated_at = ? WHERE id = ?",
-                        p.name(), p.rarity(), now, card);
+                jdbc.update("UPDATE cards SET name_en = ?, name_ko=COALESCE(name_ko,?), rarity = ?, updated_at = ? WHERE id = ?",
+                        p.name(), CatalogNames.onePiece(p.number()), p.rarity(), now, card);
             }
             UUID quoteVariant;
             if (existing.isEmpty()) {
@@ -122,6 +122,8 @@ public class OnePieceCatalogStore {
                             game_attributes = ?, updated_at = ? WHERE id = ?
                         """, p.rarity(), p.image(), p.imageId(), p.effect(), p.attributes(), now, variant);
             }
+            jdbc.update("UPDATE card_variants SET source_name=? WHERE id=? AND source_name IS DISTINCT FROM ?",
+                    p.name(), quoteVariant, p.name());
             jdbc.update("UPDATE cards SET detail_status='READY', image_url=COALESCE(?,image_url),thumbnail_url=COALESCE(?,thumbnail_url) WHERE id=?",p.image(),p.image(),card);
             // Every English printing already arrived in this snapshot. Do not wait for a second visit.
             var original=mapper.readTree(p.payload());

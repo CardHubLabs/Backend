@@ -42,10 +42,6 @@ public class PaymentPreparationService {
                         ErrorCode.CONFLICT,
                         "An idempotency key cannot be reused with different payment data");
             }
-            if (sameRequest.getStatus() == PaymentStatus.UNKNOWN && !sameRequest.isManualReviewRequired()) {
-                sameRequest.beginConfirmRetry(clock.instant());
-                return new Preparation(sameRequest.getId(), sameRequest.getStatus(), true);
-            }
             return new Preparation(sameRequest.getId(), sameRequest.getStatus(), false);
         }
         checkout.requireOpen();
@@ -74,10 +70,14 @@ public class PaymentPreparationService {
                 && payment.getStatus() != PaymentStatus.CONFIRMING) {
             return new RetryAttempt(payment, false);
         }
-        if (payment.isManualReviewRequired()) {
+        var now=clock.instant();
+        if (payment.isManualReviewRequired()
+                || (payment.getStatus()==PaymentStatus.CONFIRMING
+                    && payment.getLastConfirmAttemptAt().isAfter(now.minusSeconds(120)))
+                || (payment.getNextReconcileAt()!=null && payment.getNextReconcileAt().isAfter(now))) {
             return new RetryAttempt(payment, false);
         }
-        payment.beginReconcileAttempt(clock.instant());
+        payment.beginReconcileAttempt(now);
         return new RetryAttempt(payment, true);
     }
 

@@ -70,6 +70,20 @@ class ActiveUserFilterTest {
         verifyNoInteractions(chain);
     }
 
+    @Test
+    void suspendedMemberCanFinishExistingTradeButCannotBuy() throws Exception {
+        UUID id=UUID.randomUUID();
+        authenticate(id);
+        when(userRepository.findStatusById(id)).thenReturn(Optional.of(UserStatus.SUSPENDED));
+        var response=new MockHttpServletResponse();
+        var chain=mock(FilterChain.class);
+        var confirm=new MockHttpServletRequest("POST","/api/v1/orders/"+UUID.randomUUID()+"/confirm");
+        filter.doFilter(confirm,response,chain);
+        org.mockito.Mockito.verify(chain).doFilter(confirm,response);
+        filter.doFilter(new MockHttpServletRequest("POST","/api/v1/orders"),response,chain);
+        assertThat(response.getStatus()).isEqualTo(403);
+    }
+
     private void authenticate(UUID userId) {
         Instant now = Instant.parse("2026-08-25T00:00:00Z");
         Jwt jwt = Jwt.withTokenValue("access-token")

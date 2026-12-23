@@ -35,7 +35,13 @@ public class OAuthUserProvisioningService {
     }
 
     private User create(SocialProvider provider, OAuthProfile profile) {
-        User user = userRepository.save(new User(profile.email(), profile.nickname()));
+        String alias = profile.nickname();
+        if (alias == null || alias.isBlank() || alias.contains("@") || alias.equalsIgnoreCase(profile.email()))
+            alias = "CardHub 사용자";
+        alias = alias.strip();
+        if (alias.codePointCount(0, alias.length()) > 30)
+            alias = alias.substring(0, alias.offsetByCodePoints(0, 30));
+        User user = userRepository.save(new User(profile.email(), alias));
         socialAccountRepository.save(new SocialAccount(user, provider, profile.subject()));
         return user;
     }
@@ -46,7 +52,7 @@ public class OAuthUserProvisioningService {
             case GOOGLE -> new OAuthProfile(
                     string(attributes.get("sub"), attributes.get("id")),
                     nullableString(attributes.get("email")),
-                    string(attributes.get("name"), attributes.get("email"))
+                    nullableString(attributes.get("name"))
             );
             case KAKAO -> {
                 Map<String, Object> account = map(attributes.get("kakao_account"));
@@ -63,7 +69,7 @@ public class OAuthUserProvisioningService {
                 yield new OAuthProfile(
                         string(response.get("id")),
                         nullableString(response.get("email")),
-                        string(response.get("nickname"), response.get("name"), response.get("email"))
+                        firstNonBlank(response.get("nickname"), response.get("name"))
                 );
             }
         };

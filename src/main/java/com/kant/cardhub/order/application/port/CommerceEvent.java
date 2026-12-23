@@ -26,7 +26,8 @@ public record CommerceEvent(
                 type,
                 recipientId,
                 orderId,
-                type + ":" + orderId + ":" + recipientId,
+                type + ":" + orderId + ":" + recipientId
+                        + (type==CommerceEventType.AUTO_CONFIRM_NOTICE ? ":"+occurredAt.toEpochMilli() : ""),
                 Map.of(),
                 occurredAt
         );

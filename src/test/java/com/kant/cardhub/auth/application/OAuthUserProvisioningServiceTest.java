@@ -51,6 +51,14 @@ class OAuthUserProvisioningServiceTest {
     }
 
     @Test
+    void oauthNeverPublishesEmailOrOverlongNames() {
+        var first=provisioning.provision("google",principal(Map.of("id",UUID.randomUUID().toString(),"email","user@example.test")));
+        assertThat(first.getNickname()).isEqualTo("CardHub 사용자");
+        var second=provisioning.provision("google",principal(Map.of("id",UUID.randomUUID().toString(),"name","한".repeat(41))));
+        assertThat(second.getNickname()).hasSize(30);
+    }
+
+    @Test
     void missingNicknameUsesExistingDefaultAndIgnoresEmail() {
         User user = provisioning.provision("kakao", principal(Map.of(
                 "id", UUID.randomUUID().toString(),

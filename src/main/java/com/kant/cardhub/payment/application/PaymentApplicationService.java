@@ -40,7 +40,7 @@ public class PaymentApplicationService {
         PaymentPreparationService.Preparation preparation = preparationService.prepare(command);
         if (!preparation.callGateway()) {
             Payment existing = paymentRepository.findById(preparation.paymentId()).orElseThrow();
-            return new PaymentResult(existing.getId(), existing.getOrderId(), existing.getStatus());
+            return PaymentResult.from(existing);
         }
         PaymentGateway.PaymentGatewayResult gatewayResult;
         try {
@@ -56,25 +56,11 @@ public class PaymentApplicationService {
         PaymentPreparationService.RetryAttempt retry = preparationService.prepareReconcile(paymentId);
         Payment snapshot = retry.payment();
         if (!retry.callGateway()) {
-            return new PaymentResult(snapshot.getId(), snapshot.getOrderId(), snapshot.getStatus());
+            return PaymentResult.from(snapshot);
         }
         PaymentGateway.PaymentGatewayResult result;
         try {
-            result = paymentGateway.confirm(new PaymentGateway.ConfirmRequest(
-                    snapshot.getPaymentKey(), snapshot.getTossOrderId(), snapshot.getAmount(),
-                    snapshot.getIdempotencyKey()));
-        } catch (RuntimeException exception) {
-            result = PaymentGateway.PaymentGatewayResult.unknown("GATEWAY_RECONFIRM_FAILED");
-        }
-        PaymentResult confirmation = finalizationService.finalizeResult(paymentId, result);
-        if (confirmation.status() != PaymentStatus.UNKNOWN) {
-            return confirmation;
-        }
-        Payment afterConfirm = paymentRepository.findById(paymentId).orElseThrow();
-        if (afterConfirm.isManualReviewRequired()) {
-            return confirmation;
-        }
-        try {
+            // Only the initial checkout can initiate a charge. Recovery only reads provider state.
             result = paymentGateway.lookup(snapshot.getPaymentKey());
         } catch (RuntimeException exception) {
             result = PaymentGateway.PaymentGatewayResult.unknown("GATEWAY_LOOKUP_FAILED");
@@ -100,6 +86,6 @@ public class PaymentApplicationService {
         if (!payment.getBuyerId().equals(buyerId)) {
             throw new SecurityException("Only the buyer may view payment details");
         }
-        return new PaymentResult(payment.getId(), payment.getOrderId(), payment.getStatus());
+        return PaymentResult.from(payment);
     }
 }

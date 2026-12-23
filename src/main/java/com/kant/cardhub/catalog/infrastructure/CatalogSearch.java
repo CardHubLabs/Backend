@@ -1,0 +1,97 @@
+package com.kant.cardhub.catalog.infrastructure;
+
+import com.kant.cardhub.catalog.domain.*;
+import com.kant.cardhub.catalog.sync.CatalogNames;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+import java.util.*;
+
+/** Select the displayed printing before filtering, sorting, counting or paging. */
+@Repository
+public class CatalogSearch {
+    private final NamedParameterJdbcTemplate db;
+    public CatalogSearch(NamedParameterJdbcTemplate db) { this.db=db; }
+
+    public record Row(UUID card, UUID printing, Long price, long count) {}
+    public record Result(List<Row> rows, long total) {}
+
+    private static final String SEARCH = """
+        WITH base AS (
+            SELECT c.id,c.name,c.name_ko,c.name_en,c.name_ja,c.card_number,c.image_url,c.rarity,
+                   s.name AS set_name,s.code,g.code AS game,
+                   concat_ws(' ',c.name,c.name_ko,c.name_en,c.name_ja,c.card_number,s.name,c.rarity) AS words,
+                   CASE g.code WHEN 'POKEMON' THEN :pokemon WHEN 'ONE_PIECE' THEN :onepiece ELSE :q END AS alias
+            FROM cards c JOIN card_sets s ON s.id=c.card_set_id JOIN card_games g ON g.id=s.game_id
+            WHERE (:allSets OR s.id IN (:sets)) AND (:game='' OR g.code=:game)
+        ), matches AS (
+            SELECT b.*,CASE WHEN :q='' THEN 0
+               WHEN catalog_key(b.card_number)=catalog_key(:q) OR lower(:q) IN
+                    (lower(b.name),lower(b.name_ko),lower(b.name_en),lower(b.name_ja)) THEN 0
+               WHEN starts_with(lower(b.name),lower(b.alias)) OR starts_with(lower(b.name_ko),lower(:q))
+                    OR starts_with(lower(b.card_number),lower(:q)) THEN 1 ELSE 2 END AS relevance
+            FROM base b
+            WHERE :q='' OR cardhub_matches(:q,b.words) OR cardhub_matches(b.alias,b.words)
+                  OR (catalog_key(:q)<>'' AND strpos(catalog_key(b.words),catalog_key(:q))>0)
+                  OR (catalog_key(b.alias)<>'' AND strpos(catalog_key(b.words),catalog_key(b.alias))>0)
+        ), offers AS (
+            SELECT v.id,min(l.price) AS price FROM available_listings l
+            JOIN card_variants v ON v.id=l.card_variant_id GROUP BY v.id
+            UNION ALL
+            SELECT v.english_variant_id,min(l.price) FROM available_listings l
+            JOIN card_variants v ON v.id=l.card_variant_id
+            WHERE :lang='EN' AND v.english_variant_id IS NOT NULL GROUP BY v.english_variant_id
+        ), choices AS (
+            SELECT b.*,v.id AS printing,a.price,v.image_url AS artwork,v.version
+            FROM matches b LEFT JOIN card_variants v ON v.card_id=b.id
+                AND (:lang='' OR v.language=:lang) AND (:kind='' OR v.version_type=:kind)
+            LEFT JOIN (SELECT id,min(price) AS price FROM offers GROUP BY id) a ON a.id=v.id
+            WHERE (v.id IS NOT NULL OR (:kind='' AND (:lang='' OR starts_with(b.code,:prefix))))
+              AND (:rarity='' OR upper(coalesce(v.rarity,b.rarity))=:rarity)
+              AND (:minPrice<0 OR a.price>=:minPrice) AND (:maxPrice<0 OR a.price<=:maxPrice)
+              AND (NOT :listed OR a.price IS NOT NULL)
+        ), chosen AS (
+            SELECT DISTINCT ON (id) * FROM choices
+            ORDER BY id, CASE WHEN :byPrice THEN price END ASC NULLS LAST,
+                (artwork=image_url) DESC NULLS LAST, artwork IS NULL,version,printing
+        )
+        """;
+
+    private static final String ORDER = """
+        SELECT id,printing,price,count(*) OVER () AS total FROM chosen
+        ORDER BY CASE WHEN :sort='price-asc' THEN price END ASC NULLS LAST,
+                 CASE WHEN :sort='price-desc' THEN price END DESC NULLS LAST,
+                 CASE WHEN :sort='set-order' THEN set_name END,
+                 CASE WHEN :sort='set-order' THEN card_number END,
+                 relevance, CASE WHEN :sort='name' THEN coalesce(name_ko,name) END, name,card_number,id
+        LIMIT :size OFFSET :offset
+        """;
+
+    public Result find(List<UUID> sets, GameCode game,String query,String rarity,CardLanguage language,String prefix,
+                       VersionType kind,boolean listed,Long minimum,Long maximum,String sort,int page,int size) {
+        if (page<0 || size<1 || size>100 || minimum!=null && maximum!=null && minimum>maximum)
+            throw new IllegalArgumentException("검색 범위를 확인해 주세요.");
+        Map<String,Object> args=new HashMap<>();
+        args.put("allSets",sets.isEmpty());
+        args.put("sets",sets.isEmpty()?List.of(new UUID(0,0)):sets);
+        args.put("game",game==null?"":game.name());
+        args.put("lang",language==null?"":language.name());
+        args.put("prefix",prefix);
+        args.put("kind",kind==null?"":kind.name());
+        args.put("rarity",rarity);
+        args.put("listed",listed);
+        args.put("byPrice",listed || minimum!=null || maximum!=null || "price-asc".equals(sort) || "price-desc".equals(sort));
+        args.put("minPrice",minimum==null?-1L:minimum);
+        args.put("maxPrice",maximum==null?-1L:maximum);
+        args.put("q",query);
+        args.put("pokemon",CatalogNames.search("POKEMON",query));
+        args.put("onepiece",CatalogNames.search("ONE_PIECE",query));
+        args.put("sort",Objects.toString(sort,""));
+        args.put("offset",(long)page*size);
+        args.put("size",size);
+        List<Row> rows=db.query(SEARCH+ORDER,args,(rs,i) -> new Row(rs.getObject("id",UUID.class),
+                rs.getObject("printing",UUID.class), rs.getObject("price",Long.class),rs.getLong("total")));
+        long total=rows.isEmpty() ? (page==0 ? 0L : db.queryForObject(SEARCH+"SELECT count(*) FROM chosen",args,Long.class))
+                : rows.getFirst().count();
+        return new Result(rows,total);
+    }
+}

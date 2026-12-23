@@ -59,6 +59,8 @@ public class Order {
         feeBps = bps;
     }
     public int getFeeBps() { return feeBps; }
+    private Instant paidAt;
+    public Instant getPaidAt() { return paidAt; }
     public Instant getShipBy() { return shipBy; }
     private boolean disputeOpen;
 
@@ -199,6 +201,7 @@ public class Order {
         if (!paymentInFlight) {
             throw new IllegalStateException("Payment was not prepared");
         }
+        paidAt = now;
         shipBy = now.plus(Duration.ofDays(3));
         items.forEach(OrderItem::settleOffer);
         status = OrderStatus.PAID;

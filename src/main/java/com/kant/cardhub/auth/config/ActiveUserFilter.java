@@ -45,6 +45,10 @@ public class ActiveUserFilter extends OncePerRequestFilter {
             status = UserStatus.WITHDRAWN;
         }
 
+        if (status == UserStatus.SUSPENDED && existingTradeRequest(request)) {
+            filterChain.doFilter(request,response);
+            return;
+        }
         if (status == UserStatus.ACTIVE) {
             if (requiresOnboarding(request)
                     && !userRepository.findOnboardingCompletedById(UUID.fromString(authentication.getName())).orElse(false)) {
@@ -62,12 +66,27 @@ public class ActiveUserFilter extends OncePerRequestFilter {
         writeError(request, response, httpStatus, code, message);
     }
 
+    private static boolean existingTradeRequest(HttpServletRequest request) {
+        String path=request.getRequestURI();
+        String id="[0-9a-fA-F-]{36}";
+        return switch(request.getMethod()) {
+            case "GET" -> path.matches("/api/v1/(users/me/(orders|sales|support)|shipping/carriers|orders/"+id+
+                    "(/(payment|refund|shipment))?|support/"+id+"(/evidence/"+id+")?)");
+            case "POST" -> path.matches("/api/v1/(orders/"+id+
+                    "/(cancel|seller-cancel|confirm|shipment|auto-confirm/hold|return|refund-request)|support(/"+id+
+                    "/(messages|evidence|return-shipment|return-received))?|auth/(logout|reissue))");
+            case "PATCH" -> path.matches("/api/v1/orders/"+id+"/shipment");
+            default -> false;
+        };
+    }
+
     private boolean requiresOnboarding(HttpServletRequest request) {
         String method = request.getMethod();
         if ("GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method)) {
             return false;
         }
         String path = request.getRequestURI();
+        if (method.equals("POST") && path.matches("/api/v1/catalog/cards/[0-9a-fA-F-]{36}/prepare")) return false;
         return !path.equals("/api/v1/users/me") && !path.startsWith("/api/v1/auth/");
     }
 

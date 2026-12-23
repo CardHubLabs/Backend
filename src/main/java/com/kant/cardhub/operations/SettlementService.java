@@ -23,6 +23,7 @@ public class SettlementService {
     private final SellerService sellers;
     private final MarketAudit audit;
     private final NotificationService notifications;
+    private final com.kant.cardhub.payment.infrastructure.TossPaymentProperties payments;
 
     public record Receipt(@NotBlank @Pattern(regexp="[a-zA-Z0-9._:/-]{4,120}") String reference,
                           @Positive long amount, @NotNull UUID accountId) {}
@@ -40,13 +41,15 @@ public class SettlementService {
         long fee = fee(order.getItemSubtotal(),order.getFeeBps());
         long net = order.getTotalAmount()-fee;
         UUID id = UUID.randomUUID();
-        String state = seller.ready() ? "SCHEDULED" : "HELD";
+        boolean reviewed=Boolean.TRUE.equals(db.queryForObject(
+                "select exists(select 1 from support_tickets where order_id=? and dispute)",Boolean.class,order.getId()));
+        String state = seller.ready() && !reviewed ? "SCHEDULED" : "HELD";
         db.update("""
             insert into settlements(id,order_id,seller_id,account_id,goods,shipping,fee,amount,status,created_at,updated_at)
             values(?,?,?,?,?,?,?,?,?,current_timestamp,current_timestamp)
             """,id,order.getId(),order.getSellerId(),seller.ready()?seller.accountId():null,
                 order.getItemSubtotal(),order.getShippingFee(),fee,net,state);
-        history(id,null,state,net,null,null);
+        history(id,null,state,net,null,reviewed?"DISPUTE_REVIEW":null);
         notifications.send(new NotificationCommand(order.getSellerId(), NotificationType.SETTLEMENT,
                 "정산 내역이 등록됐습니다.", "판매자 정보에서 지급 상태를 확인해 주세요.",
                 "ORDER", order.getId(), "settlement-created:" + order.getId()));
@@ -82,6 +85,7 @@ public class SettlementService {
         }
         if (action == Action.CLAIM || action == Action.RELEASE || action == Action.PAY) {
             audit.requireClear(orderId);
+            if ("toss".equals(payments.provider())) requireSynced(orderId);
             if (Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from provider_differences where order_id=?)",
                     Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"PG 거래 내역과 일치하지 않아 정산할 수 없습니다.");
             if (!"CONFIRMED".equals(status)) throw conflict();
@@ -110,7 +114,7 @@ public class SettlementService {
                 update(id,"HELD");
             }
             case RELEASE -> {
-                if (!s.state().equals("HELD") || s.claimant()!=null) throw conflict();
+                if (!s.state().equals("HELD") || s.claimant()!=null || reason==null || reason.isBlank()) throw conflict();
                 db.update("update settlements set account_id=? where id=?",sellers.profile(s.seller()).accountId(),id);
                 update(id,"SCHEDULED");
             }
@@ -135,11 +139,19 @@ public class SettlementService {
         update(id,"PAID");
     }
 
+    void requireSynced(UUID orderId) {
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from payments p where p.order_id=? and p.status='APPROVED'
+                and not exists(select 1 from pending_provider_checks c where c.order_id=p.order_id))
+            """,Boolean.class,orderId)))
+            throw new BusinessException(ErrorCode.CONFLICT,"결제일부터 어제까지 PG 대사를 완료한 후 정산해 주세요.");
+    }
+
     public void requireRefundable(UUID orderId) {
         if (lock(orderId).filter(s -> s.claimant()!=null).isPresent())
             throw new BusinessException(ErrorCode.CONFLICT,"송금 결과를 은행에서 확인한 뒤 지급 증빙 또는 미송금 확인을 등록해 주세요.");
         if (Boolean.TRUE.equals(db.queryForObject("""
-            select exists(select 1 from order_returns where order_id=? and status in ('REQUESTED','APPROVED','SHIPPED'))
+            select exists(select 1 from order_returns where order_id=? and status in ('REQUESTED','APPROVED','SHIPPED','DISPUTED'))
             """,Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"반품 절차가 진행 중입니다.");
     }
 

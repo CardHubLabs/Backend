@@ -37,7 +37,7 @@ public class ShipmentTrackingFinalizer {
         this.clock = clock;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void apply(UUID shipmentId, ShipmentTrackingPort.TrackingResult result) {
         Shipment snapshot = shipmentRepository.findById(shipmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found: " + shipmentId));
@@ -53,7 +53,7 @@ public class ShipmentTrackingFinalizer {
             return;
         }
         Instant now = clock.instant();
-        boolean changed = shipment.applyTrackingStatus(result.status(), result.eventAt(), now);
+        boolean changed = shipment.applyTrackingStatus(result.status(), result.eventAt(), now, order==null?null:order.getPaidAt());
         if (result.providerEventKey() == null) {
             eventRepository.save(ShipmentEvent.create(
                     shipmentId, null, result.status(), result.description(), result.eventAt(), now));

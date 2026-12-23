@@ -36,11 +36,22 @@ public class CardVariant {
 
     @Column(name = "source_image_id", length = 255)
     private String sourceImageId;
+    @Column(name="source_name", insertable=false, updatable=false)
+    private String sourceName;
+    public String getSourceName() { return sourceName; }
 
     @Column(name = "english_variant_id")
     private UUID englishVariantId;
 
     private boolean sellerDeclared;
+    private UUID officialVariantId;
+    public UUID getOfficialVariantId() { return officialVariantId; }
+
+    public void verifyOfficial(UUID id, Instant now) {
+        if (!sellerDeclared) throw new IllegalStateException("거래용 판본만 검증할 수 있습니다.");
+        officialVariantId=id;
+        updatedAt=now;
+    }
     public boolean isSellerDeclared() { return sellerDeclared; }
 
     public CardVariant declaredEdition(CardLanguage edition, Instant now) {

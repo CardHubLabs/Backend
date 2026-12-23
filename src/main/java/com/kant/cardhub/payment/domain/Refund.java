@@ -34,6 +34,19 @@ public class Refund {
     private String reason;
 
     private int attempt = 1;
+    private Instant requestedAt;
+    private int processingCount;
+    private boolean manualReviewRequired;
+
+    public boolean isManualReviewRequired() { return manualReviewRequired; }
+    public int getProcessingCount() { return processingCount; }
+    public Instant getRequestedAt() { return requestedAt; }
+
+    public boolean canRecover(Instant staleBefore, String actor) {
+        if (manualReviewRequired || updatedAt.isAfter(staleBefore)) return false;
+        return status==RefundStatus.UNKNOWN || status==RefundStatus.PROCESSING ||
+            (status==RefundStatus.REQUESTED && ("SELLER".equals(actor) || "ADMIN".equals(actor)));
+    }
 
     @Column(name = "decision_reason", length = 500)
     private String decisionReason;
@@ -80,17 +93,20 @@ public class Refund {
         refund.reason = reason;
         refund.status = RefundStatus.REQUESTED;
         refund.createdAt = now;
+        refund.requestedAt = now;
         refund.updatedAt = now;
         return refund;
     }
 
     public void start(Instant now) {
-        if (status == RefundStatus.PROCESSING) {
-            return;
+        if (status == RefundStatus.PROCESSING && updatedAt.isAfter(now.minusSeconds(120))) {
+            throw new IllegalStateException("이미 환불 처리 중입니다.");
         }
-        if (status != RefundStatus.REQUESTED && status != RefundStatus.UNKNOWN) {
+        if (status != RefundStatus.PROCESSING && status != RefundStatus.REQUESTED && status != RefundStatus.UNKNOWN) {
             throw new IllegalStateException("Refund cannot be started from " + status);
         }
+        processingCount++;
+        manualReviewRequired = processingCount >= 10;
         status = RefundStatus.PROCESSING;
         updatedAt = now;
     }
@@ -107,11 +123,15 @@ public class Refund {
         this.providerCode = null;
         this.decisionReason = null;
         this.attempt++;
+        this.requestedAt = now;
+        this.processingCount = 0;
+        this.manualReviewRequired = false;
         this.updatedAt = now;
     }
 
     public void approve(String code, Instant now) {
         requireResolving();
+        manualReviewRequired = false;
         status = RefundStatus.APPROVED;
         providerCode = code;
         updatedAt = now;
@@ -119,6 +139,7 @@ public class Refund {
 
     public void fail(String code, Instant now) {
         requireResolving();
+        manualReviewRequired = false;
         status = RefundStatus.FAILED;
         providerCode = code;
         updatedAt = now;

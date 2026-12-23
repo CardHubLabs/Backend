@@ -1,4 +1,8 @@
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 6
   application:
     name: cardhub
   profiles:

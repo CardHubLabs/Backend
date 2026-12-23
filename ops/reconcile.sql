@@ -15,10 +15,14 @@ WITH issues(kind, target_id) AS (
       AND (p.status IS DISTINCT FROM 'APPROVED' OR p.amount <> o.total_amount OR p.buyer_id <> o.buyer_id)
     UNION ALL
     SELECT 'PAYMENT_UNRESOLVED', id FROM payments
-    WHERE status IN ('UNKNOWN','CONFIRMING') AND updated_at < now() - interval '10 minutes'
+    WHERE status IN ('UNKNOWN','CONFIRMING') AND (manual_review_required OR created_at < now() - interval '10 minutes')
     UNION ALL
     SELECT 'REFUND_UNRESOLVED', id FROM refunds
-    WHERE status IN ('UNKNOWN','PROCESSING') AND updated_at < now() - interval '10 minutes'
+    WHERE (status IN ('UNKNOWN','PROCESSING') OR (status='REQUESTED' AND EXISTS (
+        SELECT 1 FROM orders o WHERE o.id=refunds.order_id AND refund_actor IN ('SELLER','ADMIN'))))
+        AND (manual_review_required OR requested_at < now() - interval '10 minutes')
+    UNION ALL
+    SELECT 'SHIPPING_FEE_LIMIT',id FROM listings WHERE shipping_fee > 50000
     UNION ALL
     SELECT 'REFUND_MISMATCH', o.id FROM orders o LEFT JOIN refunds r ON r.order_id = o.id
     WHERE (o.status = 'REFUNDED') <> coalesce(r.status = 'APPROVED',false)
@@ -43,7 +47,20 @@ WITH issues(kind, target_id) AS (
     UNION ALL
     SELECT 'PROVIDER_DIFFERENCE', order_id FROM provider_differences
     UNION ALL
+    SELECT 'PROVIDER_DAY_MISSING',p.order_id FROM pending_provider_checks p
+        JOIN settlements s ON p.order_id=s.order_id JOIN payments pay ON pay.order_id=p.order_id
+        WHERE s.status IN ('SCHEDULED','HELD') AND (pay.approved_at AT TIME ZONE 'Asia/Seoul')::date
+            < (now() AT TIME ZONE 'Asia/Seoul')::date
+            AND COALESCE(pay.provider_code,'') NOT LIKE 'STUB%'
+    UNION ALL
     SELECT 'PAYOUT_RECOVERY_REQUIRED', id FROM settlements WHERE status='RECOVERY_REQUIRED'
+    UNION ALL
+    SELECT 'RETURN_OVERDUE',ticket_id FROM order_returns
+    WHERE status='APPROVED' AND approved_at<=now()-interval '72 hours'
+    UNION ALL
+    SELECT 'RETURN_DISPUTED',ticket_id FROM order_returns WHERE status='DISPUTED'
+    UNION ALL
+    SELECT 'SHIPPING_OVERDUE',id FROM orders WHERE status='PAID' AND ship_by<now()
     UNION ALL
     SELECT 'DISPUTE_MISMATCH', o.id FROM orders o
     WHERE o.dispute_open <> EXISTS (SELECT 1 FROM support_tickets t

@@ -19,7 +19,15 @@ public class RefundProcessingService {
     }
 
     public RefundStatus approve(UUID refundId) {
-        RefundTransactionService.PreparedRefund prepared = transactionService.prepare(refundId);
+        return execute(refundId,transactionService.prepare(refundId));
+    }
+
+    public void recover(UUID refundId) {
+        var prepared=transactionService.prepare(refundId,true);
+        if (prepared!=null) execute(refundId,prepared);
+    }
+
+    private RefundStatus execute(UUID refundId,RefundTransactionService.PreparedRefund prepared) {
         PaymentGateway.PaymentGatewayResult result;
         try {
             result = paymentGateway.cancel(new PaymentGateway.CancelRequest(

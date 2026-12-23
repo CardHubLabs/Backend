@@ -55,6 +55,7 @@ public class ShipmentAutoConfirmationService {
     @Transactional(readOnly = true)
     public List<UUID> findAutoConfirmDue(int limit) {
         return shipmentRepository.findAutoConfirmDueIds(
+                clock.instant().minus(java.time.Duration.ofDays(1)),
                 ShipmentStatus.DELIVERED,
                 OrderStatus.DELIVERED,
                 clock.instant().minus(Shipment.AUTO_CONFIRM_DELAY),

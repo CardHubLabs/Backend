@@ -149,6 +149,7 @@ public class Payment {
     public void fail(String providerCode, Instant now) {
         requirePendingResolution();
         status = PaymentStatus.FAILED;
+        manualReviewRequired = false;
         this.providerCode = providerCode;
         lastReconciledAt = now;
         nextReconcileAt = null;
@@ -183,20 +184,6 @@ public class Payment {
         lastReconciledAt = now;
         manualReviewRequired = manualReviewRequired || requireManualReview || confirmAttemptCount >= 10;
         nextReconcileAt = manualReviewRequired ? null : now.plus(reconcileDelay(confirmAttemptCount));
-        updatedAt = now;
-    }
-
-    public void beginConfirmRetry(Instant now) {
-        if (status != PaymentStatus.UNKNOWN) {
-            throw new IllegalStateException("Only an UNKNOWN payment can be retried immediately");
-        }
-        if (manualReviewRequired) {
-            throw new IllegalStateException("Payment requires manual review");
-        }
-        status = PaymentStatus.CONFIRMING;
-        confirmAttemptCount = Math.addExact(confirmAttemptCount, 1);
-        lastConfirmAttemptAt = now;
-        nextReconcileAt = null;
         updatedAt = now;
     }
 

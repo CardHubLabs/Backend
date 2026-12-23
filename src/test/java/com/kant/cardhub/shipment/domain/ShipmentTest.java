@@ -22,6 +22,7 @@ class ShipmentTest {
 
         assertThat(shipment.noticeDue(deliveredAt.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY).minusNanos(1))).isFalse();
         assertThat(shipment.noticeDue(deliveredAt.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY))).isTrue();
+        shipment.markNoticeSent(deliveredAt.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY));
         assertThat(shipment.autoConfirmDue(deliveredAt.plus(Shipment.AUTO_CONFIRM_DELAY).minusNanos(1))).isFalse();
         assertThat(shipment.autoConfirmDue(deliveredAt.plus(Shipment.AUTO_CONFIRM_DELAY))).isTrue();
     }
@@ -35,7 +36,20 @@ class ShipmentTest {
         assertThat(shipment.autoConfirmDue(NOW.plus(Shipment.AUTO_CONFIRM_DELAY))).isFalse();
 
         shipment.releaseHold(NOW.plusSeconds(2));
-        assertThat(shipment.autoConfirmDue(NOW.plus(Shipment.AUTO_CONFIRM_DELAY))).isTrue();
+        var late=NOW.plus(Shipment.AUTO_CONFIRM_DELAY);
+        assertThat(shipment.autoConfirmDue(late)).isFalse();
+        shipment.markNoticeSent(late);
+        assertThat(shipment.autoConfirmDue(late.plusSeconds(86399))).isFalse();
+        assertThat(shipment.autoConfirmDue(late.plusSeconds(86400))).isTrue();
+    }
+
+    @Test
+    void lateTrackingCanOnlyConfirmEventsAfterPaymentAndNeverShortenTheGracePeriod() {
+        var shipment=shipment();
+        Instant paid=NOW.minusSeconds(120);
+        assertThat(shipment.applyTrackingStatus(ShipmentStatus.DELIVERED,paid.minusSeconds(1),NOW,paid)).isFalse();
+        assertThat(shipment.applyTrackingStatus(ShipmentStatus.DELIVERED,paid.plusSeconds(1),NOW,paid)).isTrue();
+        assertThat(shipment.getDeliveredAt()).isEqualTo(NOW);
     }
 
     @Test

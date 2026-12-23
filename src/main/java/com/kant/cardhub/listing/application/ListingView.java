@@ -45,7 +45,8 @@ public final class ListingView {
             Long sellerConfirmedSales,
             Long photoCount,
             String description,
-            long version
+            long version,
+            Long pendingOfferCount, Long median30d, Long volume30d
     ) {}
 
     @Schema(name = "ListingDetail", description = "상세용 매물 응답")

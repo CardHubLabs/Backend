@@ -40,9 +40,20 @@ public class RefundTransactionService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public PreparedRefund prepare(UUID refundId) {
+        return prepare(refundId,false);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public PreparedRefund prepare(UUID refundId, boolean recovery) {
         Refund refund = refundRepository.findByIdForUpdate(refundId)
                 .orElseThrow(() -> new IllegalArgumentException("Refund not found: " + refundId));
-        refund.start(clock.instant());
+        var now=clock.instant();
+        if (recovery) {
+            var order=orderRepository.findById(refund.getOrderId()).orElseThrow();
+            // Recheck after taking the lock. A new request can reuse the same refund ID.
+            if (!refund.canRecover(now.minusSeconds(120),order.getRefundActor())) return null;
+        }
+        refund.start(now);
         Payment payment = paymentRepository.findById(refund.getPaymentId()).orElseThrow();
         return new PreparedRefund(payment.getPaymentKey(), payment.getTossOrderId(), refund.getAmount(), refund.getReason(), refund.getAttempt());
     }
@@ -86,8 +97,6 @@ public class RefundTransactionService {
     @Transactional(readOnly = true)
     public List<UUID> findRecoverable(int limit) {
         return refundRepository.findRecoverableIds(
-                RefundStatus.UNKNOWN,
-                RefundStatus.PROCESSING,
                 clock.instant().minus(Duration.ofMinutes(2)),
                 PageRequest.of(0, limit));
     }

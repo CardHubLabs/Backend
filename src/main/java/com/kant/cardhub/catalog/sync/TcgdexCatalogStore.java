@@ -88,9 +88,20 @@ public class TcgdexCatalogStore {
                     OR EXISTS(SELECT 1 FROM catalog_interest ci WHERE ci.card_id=c.card_id AND ci.viewed_at >= CURRENT_TIMESTAMP-interval '7 days')
                     OR EXISTS(SELECT 1 FROM card_variants v JOIN listings l ON l.card_variant_id=v.id WHERE v.card_id=c.card_id AND l.status='ACTIVE' AND l.moderation_status='CLEAR')
                     OR EXISTS(SELECT 1 FROM card_variants v JOIN favorites f ON f.card_variant_id=v.id WHERE v.card_id=c.card_id))
-                 ORDER BY c.next_fetch_at, c.language, c.source_id LIMIT 1
+                 ORDER BY c.price_priority DESC,c.details_fetched_at IS NULL,c.next_fetch_at,c.language,c.source_id LIMIT 1
                 """, (rs, n) -> new Task(Kind.CARD, rs.getString(1), rs.getString(2), rs.getInt(3)), now());
-        return due.isEmpty() ? null : due.getFirst();
+        if (!due.isEmpty()) return due.getFirst();
+        // Throttle cold reads independently of explicit preparation, even for large batches.
+        due=jdbc.query("""
+                SELECT c.language,c.source_id,c.failures FROM tcgdex_cards c
+                JOIN tcgdex_sets s ON s.language=c.language AND s.source_id=c.set_source_id
+                JOIN tcgdex_control t ON t.pilot_started AND t.backfill_after<=?
+                WHERE NOT s.is_digital AND c.card_id IS NOT NULL AND c.details_fetched_at IS NULL AND c.next_fetch_at<=?
+                ORDER BY c.next_fetch_at,c.language,c.source_id LIMIT 1
+                """,(rs,n)->new Task(Kind.CARD,rs.getString(1),rs.getString(2),rs.getInt(3)),now(),now());
+        if(due.isEmpty()) return null;
+        jdbc.update("UPDATE tcgdex_control SET backfill_after=? WHERE id=1",future(Duration.ofSeconds(10)));
+        return due.getFirst();
     }
 
     public UUID startRun() {
@@ -205,9 +216,9 @@ public class TcgdexCatalogStore {
                 indexedCard = UUID.randomUUID();
                 String image = TcgdexClient.text(brief,"image");
                 if (image != null && image.length()>990) image=null;
-                jdbc.update("INSERT INTO cards(id,card_set_id,name,name_en,name_ja,card_number,detail_status,image_url,thumbnail_url,created_at,updated_at) VALUES(?,?,?,?,?,?,'INDEXED',?,?,?,?)",
+                jdbc.update("INSERT INTO cards(id,card_set_id,name,name_en,name_ja,card_number,name_ko,detail_status,image_url,thumbnail_url,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'INDEXED',?,?,?,?)",
                     indexedCard,setUuid,TcgdexClient.text(brief,"name"),language.equals("EN")?TcgdexClient.text(brief,"name"):null,
-                    language.equals("JA")?TcgdexClient.text(brief,"name"):null,local,image==null?null:image+"/high.webp",image==null?null:image+"/low.webp",now(),now());
+                    language.equals("JA")?TcgdexClient.text(brief,"name"):null,local,CatalogNames.pokemon(language,setId,local,id,TcgdexClient.text(brief,"name")),image==null?null:image+"/high.webp",image==null?null:image+"/low.webp",now(),now());
                 jdbc.update("UPDATE tcgdex_cards SET card_id=? WHERE language=? AND source_id=?",indexedCard,language,id);
             }
         }
@@ -290,7 +301,6 @@ public class TcgdexCatalogStore {
         }
         List<Printing> printings = printings(detail);
         int reviews = 0;
-        boolean eligible = prices.eligible(card);
         for (Printing p : printings) {
             String key=language+":"+id+":"+p.key();
             List<UUID> mapped=jdbc.queryForList("SELECT variant_id FROM catalog_source_variants WHERE source=? AND source_key=?",UUID.class,SOURCE,key);
@@ -303,7 +313,7 @@ public class TcgdexCatalogStore {
             ObjectNode evidence=attributes.deepCopy();
             if(p.detail()!=null) {
                 ObjectNode identity=mapper.createObjectNode();
-                for(String f:List.of("variantId","type","size","stamps","subtype","thirdParty"))if(p.detail().has(f))identity.set(f,p.detail().get(f));
+                for(String f:List.of("variantId","type","size","stamp","stamps","foil","subtype","thirdParty"))if(p.detail().has(f))identity.set(f,p.detail().get(f));
                 evidence.set("printing",identity);
             }
             if(mapped.isEmpty()) {
@@ -312,31 +322,37 @@ public class TcgdexCatalogStore {
                     INSERT INTO card_variants(id,card_id,language,version,rarity,image_url,version_type,print_type,is_listable,source_image_id,game_attributes,created_at,updated_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """,variant,card,language,"TCGDEX:"+p.key(),rarity,image==null?null:image+"/high.webp",
-                    p.finish().equals("UNKNOWN")?"UNKNOWN":"NORMAL",p.finish(),p.listable(),id,evidence.toString(),now(),now());
+                    p.finish().equals("UNKNOWN")?"UNKNOWN":"NORMAL",p.generated()?"UNKNOWN":p.finish(),p.listable(),id,evidence.toString(),now(),now());
                 jdbc.update("INSERT INTO catalog_source_variants(source,source_key,variant_id,source_name) VALUES(?,?,?,?)",SOURCE,key,variant,name);
             } else {
                 variant=mapped.getFirst();
+                String oldAttributes=jdbc.queryForObject("SELECT game_attributes FROM card_variants WHERE id=?",String.class,variant);
+                boolean wasGenerated=oldAttributes!=null && oldAttributes.contains("\"variantId\":\"generated\"");
+                if (p.generated()!=wasGenerated && (p.generated() || wasGenerated)) {
+                    review(run,key,"Generated printing changed identity",detail.toString());reviews++;continue;
+                }
                 UUID mappedCard=jdbc.queryForObject("SELECT card_id FROM card_variants WHERE id=?",UUID.class,variant);
                 if(!card.equals(mappedCard)){review(run,key,"Mapped variant belongs to a different card",detail.toString());reviews++;continue;}
                 jdbc.update("UPDATE card_variants SET rarity=COALESCE(?,rarity),image_url=COALESCE(?,image_url),game_attributes=?,source_image_id=?,updated_at=? WHERE id=?",
                     rarity,image==null?null:image+"/high.webp",evidence.toString(),id,now(),variant);
             }
-            if (eligible) {
-                jdbc.update("DELETE FROM reference_prices WHERE variant_id=? AND provider IN ('CARDMARKET','TCGPLAYER')",variant);
-                if(p.detail()!=null && !p.key().startsWith("variant:"))
-                    com.kant.cardhub.market.reference.ExternalPriceMapping.pokemon(prices,variant,language,p.detail(),p.finish(),p.uniqueProductFinish(),p.foilBucketUnambiguous());
-            }
+            jdbc.update("UPDATE card_variants SET source_name=? WHERE id=?",name,variant);
+            jdbc.update("DELETE FROM reference_prices WHERE variant_id=? AND provider IN ('CARDMARKET','TCGPLAYER')",variant);
+            if(p.detail()!=null && !p.key().startsWith("variant:"))
+                com.kant.cardhub.market.reference.ExternalPriceMapping.pokemon(prices,variant,language,p.detail(),p.finish(),p.uniqueProductFinish(),p.foilBucketUnambiguous());
         }
         if(printings.isEmpty()){review(run,language+":"+id,"No unambiguous printings in source response",detail.toString());reviews++;}
         jdbc.update("UPDATE cards SET detail_status=?,image_url=COALESCE(?,image_url),thumbnail_url=COALESCE(?,thumbnail_url) WHERE id=?",
             reviews==0?"READY":"REVIEW",image==null?null:image+"/high.webp",image==null?null:image+"/low.webp",card);
         jdbc.update("UPDATE tcgdex_cards SET next_fetch_at=?,details_fetched_at=?,requested=false,failures=0,last_error=NULL WHERE language=? AND source_id=?",
             future(Duration.ofDays(1)),now(),language,id);
-        if(eligible)prices.checked(card);
+        prices.checked(card);
         return new Outcome(1,reviews);
     }
 
-    private record Printing(String key,String finish,boolean listable,JsonNode detail,boolean uniqueProductFinish,boolean foilBucketUnambiguous) {}
+    private record Printing(String key,String finish,boolean listable,JsonNode detail,boolean uniqueProductFinish,boolean foilBucketUnambiguous) {
+        boolean generated() { return detail!=null && "generated".equalsIgnoreCase(detail.path("variantId").asText()); }
+    }
     private List<Printing> printings(JsonNode detail) {
         List<Printing> result=new ArrayList<>();JsonNode detailed=detail.path("variants_detailed");
         if(detailed.isArray()&&!detailed.isEmpty()) {
@@ -347,7 +363,7 @@ public class TcgdexCatalogStore {
                 String id=TcgdexClient.text(p,"variantId"),f=finish(p.path("type").asText(""));
                 if(id==null||id.length()>70)continue;
                 if(!seen.add(id))return List.of();
-                boolean simple=counts.get(f)==1&&!p.hasNonNull("stamps")&&!p.hasNonNull("subtype")&&(!p.has("size")||p.path("size").asText().equals("standard"));
+                boolean simple=counts.get(f)==1&&!p.hasNonNull("stamp")&&!p.hasNonNull("stamps")&&!p.hasNonNull("foil")&&!p.hasNonNull("subtype")&&(!p.has("size")||p.path("size").asText().equals("standard"));
                 String product=p.path("thirdParty").path("cardmarket").asText("");
                 result.add(new Printing(simple?f:"variant:"+id,f,!f.equals("UNKNOWN"),p,products.getOrDefault(product,Set.of()).size()==1,products.getOrDefault(product,Set.of()).stream().filter(v->!v.equals("NORMAL")).count()==1));
             }

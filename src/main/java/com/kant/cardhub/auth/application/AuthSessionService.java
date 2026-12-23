@@ -108,9 +108,7 @@ public class AuthSessionService {
     }
 
     private void ensureLoginAllowed(User user) {
-        if (user.getStatus() == UserStatus.SUSPENDED) {
-            throw new BusinessException(ErrorCode.USER_SUSPENDED);
-        }
+        // Suspended accounts retain access only to the order and support allowlist in ActiveUserFilter.
         if (user.getStatus() == UserStatus.WITHDRAWN) {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }

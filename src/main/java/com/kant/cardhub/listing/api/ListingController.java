@@ -97,10 +97,13 @@ public class ListingController {
     )
     public ApiResponse<ListingView.Page<ListingView.Summary>> mine(
             @CurrentUserId UUID userId,
+            @RequestParam(required=false) com.kant.cardhub.listing.domain.ListingEffectiveStatus status,
+            @RequestParam(defaultValue="") @Size(max=120) String q,
+            @RequestParam(defaultValue="recent") String sort,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
-        return ApiResponse.success(listingService.mine(userId, page, size));
+        return ApiResponse.success(listingService.mine(userId,status,q,sort,page,size));
     }
 
     @PostMapping("/listings")
@@ -212,7 +215,7 @@ public class ListingController {
             @Schema(description = "상품 가격(원)", example = "30000")
             @Min(500) @Max(100_000_000) long price,
             @Schema(description = "배송비(원)", example = "3000")
-            @Min(0) long shippingFee,
+            @Min(0) @Max(50_000) long shippingFee,
             @NotNull CardLanguage language,
             @NotNull @Size(min = 2, max = 6) List<@Valid @NotNull Photo> photos
     ) {
@@ -230,6 +233,6 @@ public class ListingController {
             com.kant.cardhub.listing.domain.Grading grading,
             @Size(max = 2_000) String description,
             @Min(500) @Max(100_000_000) long price,
-            @Min(0) long shippingFee
+            @Min(0) @Max(50_000) long shippingFee
     ) {}
 }

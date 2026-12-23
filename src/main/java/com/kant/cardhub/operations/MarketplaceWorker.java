@@ -39,6 +39,27 @@ public class MarketplaceWorker {
         }
     }
 
+    @Scheduled(fixedDelayString="PT15M")
+    @Transactional
+    public void notifyLateReturns() {
+        var late=db.queryForList("""
+            select r.ticket_id,o.buyer_id,o.seller_id from order_returns r
+            join orders o on r.order_id=o.id
+            where r.status='APPROVED' and r.approved_at<=now()-interval '72 hours'
+              and r.overdue_notified_at is null and o.dispute_open
+            order by r.approved_at,r.ticket_id limit 100 for update of r skip locked
+            """);
+        for (var row:late) {
+            var ticket=(UUID)row.get("ticket_id");
+            for (String party:new String[]{"buyer_id","seller_id"}) {
+                notifications.send(new NotificationCommand((UUID)row.get(party),NotificationType.RETURN_UPDATE,
+                    "반송 운송장이 아직 등록되지 않았습니다.","고객센터에 반송 정보나 증빙을 남겨 주세요.",
+                    "SUPPORT",ticket,"return-late:"+ticket+":"+party));
+            }
+            db.update("update order_returns set overdue_notified_at=now() where ticket_id=?",ticket);
+        }
+    }
+
     @org.springframework.beans.factory.annotation.Value("${cardhub.unfinished-signup-cleanup:false}")
     private boolean cleanupEnabled;
 

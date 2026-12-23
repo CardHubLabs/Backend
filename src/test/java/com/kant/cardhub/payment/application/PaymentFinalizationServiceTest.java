@@ -128,7 +128,7 @@ class PaymentFinalizationServiceTest {
         when(paymentRepository.findByIdForUpdate(payment.getId())).thenReturn(Optional.of(payment));
         when(orderRepository.findByIdForUpdate(order.getId())).thenReturn(Optional.of(order));
         PaymentFinalizationService service = new PaymentFinalizationService(
-                paymentRepository, orderRepository, listings, events, Clock.fixed(NOW, ZoneOffset.UTC));
+                paymentRepository, orderRepository, listings, events, mock(com.kant.cardhub.operations.MarketAudit.class), Clock.fixed(NOW, ZoneOffset.UTC));
         return new Fixture(service, paymentRepository, orderRepository, listings, events, order, payment);
     }
 

@@ -14,7 +14,13 @@ public class OfferNotificationAdapter implements OfferEventPort {
 
     private final NotificationService notificationService;
 
-    public OfferNotificationAdapter(NotificationService notificationService) {
+    private final com.kant.cardhub.offer.infrastructure.OfferRepository offers;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
+
+    public OfferNotificationAdapter(NotificationService notificationService,
+            com.kant.cardhub.offer.infrastructure.OfferRepository offers,org.springframework.jdbc.core.JdbcTemplate db) {
+        this.offers=offers;
+        this.db=db;
         this.notificationService = notificationService;
     }
 
@@ -24,7 +30,7 @@ public class OfferNotificationAdapter implements OfferEventPort {
                 recipientId,
                 status == OfferStatus.PENDING ? NotificationType.OFFER_RECEIVED : NotificationType.OFFER_REPLY,
                 title(status),
-                message(status),
+                describe(offerId,recipientId,status),
                 "OFFER",
                 offerId,
                 dedupeKey
@@ -37,11 +43,28 @@ public class OfferNotificationAdapter implements OfferEventPort {
                 recipientId,
                 NotificationType.OFFER_EXPIRED,
                 "가격 제안이 만료됐어요",
-                "응답 기한이 지나 가격 제안이 자동으로 종료되었습니다.",
+                describe(offerId,recipientId,OfferStatus.EXPIRED),
                 "OFFER",
                 offerId,
                 dedupeKey
         ));
+    }
+
+    private String describe(UUID id,UUID recipient,OfferStatus status) {
+        var offer=offers.findById(id).orElseThrow();
+        var card=db.queryForObject("""
+                select left(coalesce(c.name_ko,c.name),100) from listings l
+                join card_variants v on v.id=l.card_variant_id join cards c on c.id=v.card_id where l.id=?
+                """,String.class,offer.getListingId());
+        long amount=offer.getCounterPrice()==null ? offer.getOfferedPrice() : offer.getCounterPrice();
+        String text=status==OfferStatus.ACCEPTED && recipient.equals(offer.getSellerId())
+                ? "구매자가 역제안을 수락했습니다. 결제 완료 후 발송해 주세요." : message(status);
+        String deadline=switch (status) {
+            case ACCEPTED,COUNTERED,PENDING -> " 유효 기한 "+java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm")
+                    .withZone(java.time.ZoneId.of("Asia/Seoul")).format(offer.getExpiresAt())+" (한국 시간)";
+            default -> "";
+        };
+        return card+" · "+String.format(java.util.Locale.KOREA,"%,d원",amount)+" · "+text+deadline;
     }
 
     private String title(OfferStatus status) {

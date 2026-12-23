@@ -73,6 +73,7 @@ class ShipmentAutoConfirmationServiceTest {
         Order order = deliveredOrder(sellerId);
         Shipment shipment = Shipment.register(order.getId(), sellerId, "kr.cjlogistics", "123456", DELIVERED_AT.minusSeconds(1));
         shipment.applyTrackingStatus(ShipmentStatus.DELIVERED, DELIVERED_AT, DELIVERED_AT);
+        shipment.markNoticeSent(DELIVERED_AT.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY));
         if (alreadyConfirmed) {
             order.confirm(order.getBuyerId(), DELIVERED_AT.plusSeconds(1));
         }

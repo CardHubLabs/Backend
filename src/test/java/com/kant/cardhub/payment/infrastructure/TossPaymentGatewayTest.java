@@ -23,6 +23,40 @@ class TossPaymentGatewayTest {
         );
 
     @Test
+    void refundRejectionNeedsMatchingFullBalanceAndLostResponseNeedsZeroBalance() throws Exception {
+        var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        var code=new java.util.concurrent.atomic.AtomicReference<>("REFUND_REJECTED");
+        var snapshot=new java.util.concurrent.atomic.AtomicReference<>("DONE");
+        server.createContext("/v1/payments/key",exchange->{
+            boolean post=exchange.getRequestMethod().equals("POST");
+            boolean done=snapshot.get().equals("DONE");
+            String body=post ? "{\"code\":\""+code.get()+"\"}" : """
+                {"paymentKey":"key","orderId":"order","totalAmount":1000,"status":"%s","balanceAmount":%d}
+                """.formatted(snapshot.get(),done?1000:0);
+            var bytes=body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type","application/json");
+            exchange.sendResponseHeaders(post?400:200,bytes.length);
+            try(var out=exchange.getResponseBody()){out.write(bytes);}
+        });
+        server.start();
+        try {
+            var http=new TossPaymentGateway(RestClient.builder(),new TossPaymentProperties("toss",
+                    "http://127.0.0.1:"+server.getAddress().getPort(),"test_secret",Duration.ofSeconds(3),
+                    Duration.ofSeconds(3)),Clock.systemUTC());
+            var request=new PaymentGateway.CancelRequest("key","order",1000,"반품","refund:1");
+            assertThat(http.cancel(request).status()).isEqualTo(PaymentGateway.ResultStatus.DECLINED);
+            code.set("ALREADY_CANCELED_PAYMENT");
+            assertThat(http.cancel(request).status()).isEqualTo(PaymentGateway.ResultStatus.UNKNOWN);
+            snapshot.set("CANCELED");
+            assertThat(http.cancel(request).status()).isEqualTo(PaymentGateway.ResultStatus.APPROVED);
+            assertThat(http.cancel(new PaymentGateway.CancelRequest("key","another",1000,"반품","refund:2"))
+                    .status()).isEqualTo(PaymentGateway.ResultStatus.UNKNOWN);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void ambiguousConfirmFailureNeverReleasesTheReservation() {
         PaymentGateway.PaymentGatewayResult result =
                 gateway.classifyConfirmFailure("ALREADY_PROCESSED_PAYMENT");

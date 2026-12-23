@@ -56,6 +56,7 @@ class ReleasePostgresTest {
     @Autowired CaseController cases;
     @Autowired CollectionService collection;
     @Autowired ReconciliationService reconciliation;
+    @Autowired com.kant.cardhub.market.application.MarketSegments segments;
     @Autowired PrintingPrices mappings;
     @Autowired ReferencePriceStore references;
     @Autowired tools.jackson.databind.ObjectMapper json;
@@ -72,6 +73,8 @@ class ReleasePostgresTest {
     @Autowired PaymentPreparationService preparation;
     @Autowired PaymentFinalizationService finalization;
     @Autowired RefundRequestService requests;
+    @Autowired com.kant.cardhub.payment.application.PaymentApplicationService payments;
+    @Autowired com.kant.cardhub.payment.application.RefundProcessingService processor;
     @Autowired RefundTransactionService refunds;
     @Autowired SettlementService settlements;
     @Autowired TransactionTemplate tx;
@@ -132,6 +135,18 @@ class ReleasePostgresTest {
         mvc.perform(get("/api/v1/market/cards/"+ANCHOR+"/reference-prices/by-segment"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.variantId").value(ANCHOR.toString()))
                 .andExpect(jsonPath("$.data.segments").isArray());
+        var order=draft(null);
+        var pathOrder="/api/v1/admin/orders/"+order.getId();
+        mvc.perform(get(pathOrder).with(member)).andExpect(status().isForbidden());
+        mvc.perform(get(pathOrder).with(operator)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.order.orderNo").value(order.getOrderNo()))
+                .andExpect(jsonPath("$.data.order.shippingAddress").doesNotExist())
+                .andExpect(jsonPath("$.data.order.shippingAddressSnapshot").doesNotExist());
+        mvc.perform(get("/api/v1/market/cards/batch?variantIds="+ANCHOR)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/users/me/listings?status=BAD").with(member)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/listings").with(member).contentType("text/plain").content("invalid"))
+                .andExpect(status().isUnsupportedMediaType());
+        orders.cancel(buyer,order.getId());
         var verify="/api/v1/admin/verified-prices/"+ANCHOR+"/editions/EN";
         mvc.perform(put(verify).with(member).contentType("application/json").content("{}"))
                 .andExpect(status().isForbidden());
@@ -142,7 +157,7 @@ class ReleasePostgresTest {
                 .andExpect(jsonPath("$.data.lastFour").value("7890"))
                 .andExpect(jsonPath("$.data.number").doesNotExist())
                 .andExpect(jsonPath("$.data.phone").doesNotExist());
-        for (String path : java.util.List.of("sellers","settlements","audit-logs","support","verified-prices/"+ANCHOR+"/editions/EN")) {
+        for (String path : java.util.List.of("sellers","settlements","certificate-reviews","audit-logs","support","verified-prices/"+ANCHOR+"/editions/EN")) {
             mvc.perform(get("/api/v1/admin/"+path).with(member)).andExpect(status().isForbidden());
             mvc.perform(get("/api/v1/admin/"+path).with(operator)).andExpect(status().isOk());
         }
@@ -242,8 +257,15 @@ class ReleasePostgresTest {
     @Test
     void quoteSurvivesCancellationAndIsConsumedOnceOnApproval() {
         var offer = offers.create(buyer,listing,8000);
+        var mine=listings.mine(seller,com.kant.cardhub.listing.domain.ListingEffectiveStatus.ACTIVE,
+                "4/102","offers",0,1);
+        assertThat(mine.items().getFirst().pendingOfferCount()).isOne();
+        assertThat(mine.totalElements()).isOne();
         offers.respond(seller,offer.id(),OfferDecision.COUNTER,8500L);
         offers.respond(buyer,offer.id(),OfferDecision.ACCEPT,null);
+        assertThat(db.queryForObject("""
+            select message from notifications where reference_id=? and user_id=? and type='OFFER_REPLY'
+            """,String.class,offer.id(),seller)).contains("역제안을 수락","8,500원").doesNotContain("주문해 주세요");
         assertThatThrownBy(() -> listings.hide(seller,listing)).isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> listings.update(seller,listing,CardCondition.NEAR_MINT,null,null,11000,3000,0L))
                 .isInstanceOf(BusinessException.class);
@@ -300,6 +322,57 @@ class ReleasePostgresTest {
     }
 
     @Test
+    void timeoutReplaysReadOnlyAndManualLookupCanFinishAfterTheRetryLimit() {
+        var order=draft(null);
+        var cmd=new PaymentCommand(buyer,order.getId(),"unknown_"+order.getId(),order.getOrderNo(),
+                order.getTotalAmount(),"idem-"+order.getId());
+        var first=payments.confirm(cmd);
+        assertThat(payments.confirm(cmd).status().name()).isEqualTo("UNKNOWN");
+        assertThat(state("select confirm_attempt_count from payments where id=?",first.paymentId())).isEqualTo("1");
+        db.update("update payments set manual_review_required=true,confirm_attempt_count=10 where id=?",first.paymentId());
+        assertThat(payments.reconcile(first.paymentId()).status().name()).isEqualTo("UNKNOWN");
+        db.update("update payments set manual_review_required=false,next_reconcile_at=now() where id=?",first.paymentId());
+        assertThat(payments.reconcile(first.paymentId()).status().name()).isEqualTo("APPROVED");
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("SOLD");
+    }
+
+    @Test
+    void onlyIndependentReviewOfExpiredMissingPaymentCanReleaseReservation() {
+        var order=draft(null);
+        var cmd=new PaymentCommand(buyer,order.getId(),"unknown_"+order.getId(),order.getOrderNo(),
+                order.getTotalAmount(),"idem-"+order.getId());
+        UUID id=payments.confirm(cmd).paymentId();
+        db.update("update payments set manual_review_required=true,confirm_attempt_count=10,provider_code='NOT_FOUND_PAYMENT' where id=?",id);
+        assertThatThrownBy(()->finalization.confirmFailure(admin,id,10,"PG-100","미승인")).isInstanceOf(IllegalStateException.class);
+        db.update("update orders set reservation_expires_at=now()-interval '1 hour' where id=?",order.getId());
+        assertThatThrownBy(()->finalization.confirmFailure(seller,id,10,"PG-100","미승인")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(()->finalization.confirmFailure(admin,id,9,"PG-100","미승인")).isInstanceOf(IllegalStateException.class);
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("RESERVED");
+        finalization.confirmFailure(admin,id,10,"PG-100","미승인 확인");
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("ACTIVE");
+        assertThat(state("select status from payments where id=?",id)).isEqualTo("FAILED");
+        assertThat(state("select action from admin_audit_logs where target_id=?",id)).isEqualTo("PAYMENT_FAILURE_VERIFIED");
+    }
+
+    @Test
+    void staleWorkerOnlyResumesPreviouslyAuthorizedCancellations() {
+        var order=draft(null);
+        pay(order);
+        var id=requests.request(buyer,order.getId(),"취소 요청").getId();
+        var delay="update refunds set updated_at=now()-interval '10 minutes' where id=?";
+        db.update(delay,id);
+        assertThat(processor.findRecoverable(500)).doesNotContain(id);
+        processor.recover(id);
+        assertThat(state("select status from refunds where id=?",id)).isEqualTo("REQUESTED");
+        requests.reject(admin,id,"재고 확인");
+        requests.cancelSale(seller,order.getId(),"재고 없음");
+        db.update(delay,id);
+        assertThat(processor.findRecoverable(500)).contains(id);
+        processor.recover(id);
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("REFUNDED");
+    }
+
+    @Test
     void rejectionAndStaleResponseCannotCancelAnotherAttempt() {
         var order = draft(null);
         pay(order);
@@ -320,12 +393,24 @@ class ReleasePostgresTest {
         return buffer.toByteArray();
     }
 
+    @Autowired com.kant.cardhub.storage.infrastructure.UploadSessionRepository sessions;
+    @Test
+    void staleUploadScanIncludesPendingAndUnattachedVerifiedPhotos() throws Exception {
+        UUID verified=upload(51);
+        UUID pending=uploads.presign(seller,"pending.png","image/png",png(1).length).uploadSessionId();
+        tx.executeWithoutResult(status->{
+            var due=sessions.lockExpiredPending(Instant.now().plusSeconds(90000),500);
+            assertThat(due).extracting(s->s.getId()).contains(verified,pending);
+        });
+    }
+
     private UUID upload(int color) throws Exception {
         byte[] image=png(color);
         var target=uploads.presign(seller,"test.png","image/png",image.length);
         storage.put(target.storageKey(),"image/png",image);
         var result=uploads.complete(seller,target.uploadSessionId());
         assertThat(result.storageKey()).isNotEqualTo(target.storageKey());
+        assertThat(uploads.complete(seller,target.uploadSessionId())).isEqualTo(result);
         return result.uploadSessionId();
     }
 
@@ -345,15 +430,27 @@ class ReleasePostgresTest {
         assertThat(ko.images()).extracting(img->img.side().name()).containsExactly("FRONT","BACK");
         var cert=String.format("%09d",Math.floorMod(seller.hashCode(),1000000000));
         var psa=new Grading("PSA","10",null,cert);
+        var another=UUID.randomUUID();
+        db.update("""
+            insert into listings(id,seller_id,card_variant_id,grading_company,grading_grade,grading_cert_number,
+                price,shipping_fee,status,version,created_at,updated_at)
+            select ?,?,card_variant_id,'PSA','10',?,1000,0,'ACTIVE',0,now(),now() from listings where id=?
+            """,another,buyer,cert,listing);
         var ja=listings.create(seller,ANCHOR,CardLanguage.JA,null,psa,null,25000,0,List.of(upload(3),upload(4)));
         assertThat(List.of(ko.cardVariantId(),ja.cardVariantId(),ANCHOR)).doesNotHaveDuplicates();
         var more=List.of(upload(5),upload(6));
+        assertThat(db.queryForObject("select count(*) from certificate_reviews where other_listing_id=?",
+                Long.class,another)).isOne();
         assertThatThrownBy(()->listings.create(seller,ANCHOR,CardLanguage.EN,null,psa,null,21000,0,more))
                 .isInstanceOf(BusinessException.class);
         var second=listings.create(seller,ANCHOR,CardLanguage.JA,CardCondition.NEAR_MINT,null,null,3500,0,more);
         assertThat(second.cardVariantId()).isEqualTo(ja.cardVariantId());
         var alert=alerts.createForVariant(buyer,ja.cardVariantId(),10,"PSA:10:");
         assertThat(alert.getBaselinePrice()).isEqualTo(25000);
+        var batch=segments.batch(List.of(ko.cardVariantId(),ja.cardVariantId()));
+        assertThat(batch.get(ja.cardVariantId())).isEqualTo(segments.get(ja.cardVariantId()));
+        assertThat(batch.get(ko.cardVariantId())).isEqualTo(segments.get(ko.cardVariantId()));
+        assertThatThrownBy(()->segments.batch(java.util.Collections.nCopies(51,ANCHOR))).isInstanceOf(IllegalArgumentException.class);
         assertThat(alerts.evaluateVariant(ja.cardVariantId())).isZero();
         assertThat(shop.psa("pokemon",0,24).data().items()).extracting(ShopController.PsaCard::englishVariantId)
                 .contains(ANCHOR);
@@ -362,6 +459,10 @@ class ReleasePostgresTest {
         shop.update(seller,new ShopController.Settings("상점",true,"휴가"));
         assertThat(shop.listings(seller,null,"","recent",0,24).data().items()).isEmpty();
         assertThatThrownBy(()->draft(null)).isInstanceOf(BusinessException.class);
+        listings.update(seller,listing,CardCondition.NEAR_MINT,null,null,7500,3000,0L);
+        assertThat(state("select previous_price from paused_listing_events where listing_id=?",listing)).isEqualTo("10000");
+        shop.update(seller,new ShopController.Settings("상점",false,null));
+        assertThat(state("select count(*) from paused_listing_events where listing_id=?",listing)).isEqualTo("0");
     }
 
     @Test
@@ -403,6 +504,78 @@ class ReleasePostgresTest {
     }
 
     @Test
+    void sharedTrackingRequiresTheSameSellerBuyerAndDestination() {
+        String tracking="1"+System.nanoTime();
+        var first=draft(null);
+        pay(first);
+        shipping.register(seller,first.getId(),"kr.cjlogistics",tracking);
+        for (String address:List.of("Seoul test address","Different address")) {
+            UUID item=UUID.randomUUID();
+            db.update("""
+                insert into listings(id,seller_id,card_variant_id,card_condition,price,shipping_fee,status,version,created_at,updated_at)
+                values(?,?,?,'NEAR_MINT',10000,3000,'ACTIVE',0,now(),now())
+                """,item,seller,ANCHOR);
+            var next=orders.createSingle(buyer,item,null,address);
+            pay(next);
+            if (address.startsWith("Seoul")) {
+                assertThat(shipping.register(seller,next.getId(),"kr.cjlogistics",tracking).getTrackingNumber())
+                        .isEqualTo(tracking);
+            } else {
+                assertThatThrownBy(()->shipping.register(seller,next.getId(),"kr.cjlogistics",tracking))
+                        .isInstanceOf(IllegalStateException.class);
+                assertThat(state("select status from orders where id=?",next.getId())).isEqualTo("PAID");
+            }
+        }
+    }
+
+    @Test
+    void repeatedUncertainRefundNeedsManualReviewWithoutChangingItsIdempotencyKey() {
+        var order=draft(null);
+        pay(order);
+        var id=requests.cancelSale(seller,order.getId(),"재고 부족").getId();
+        for (int i=0;i<10;i++) {
+            assertThat(refunds.prepare(id).attempt()).isOne();
+            refunds.finalizeRefund(id,1,PaymentGateway.PaymentGatewayResult.unknown("TIMEOUT"));
+        }
+        db.update("update refunds set updated_at=now()-interval '1 hour' where id=?",id);
+        assertThat(processor.findRecoverable(500)).doesNotContain(id);
+        processor.recover(id);
+        assertThat(state("select status from refunds where id=?",id)).isEqualTo("UNKNOWN");
+        assertThat(processor.approve(id)).isEqualTo(RefundStatus.APPROVED);
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("REFUNDED");
+    }
+
+    @Test
+    void canceledReturnDoesNotReleaseThePayoutOrReuseAnOldNotice() throws Exception {
+        var order=draft(null);
+        pay(order);
+        var parcel=shipping.register(seller,order.getId(),"kr.cjlogistics","1"+System.nanoTime());
+        tx.executeWithoutResult(ignored->repository.findByIdForUpdate(order.getId()).orElseThrow().markDelivered(Instant.now()));
+        db.update("""
+            update shipments set status='DELIVERED',delivered_at=now()-interval '8 days',
+                auto_confirm_notice_sent_at=now()-interval '2 days' where id=?
+            """,parcel.getId());
+        UUID ticket=support.create(buyer,new SupportService.Request(SupportService.Category.DAMAGED,
+                order.getId(),null,null,"파손"));
+        var request=new org.springframework.mock.web.MockHttpServletRequest();
+        request.setContentType("image/png");
+        request.setContent(png(1));
+        var file=cases.upload(buyer,ticket,request).data();
+        cases.request(buyer,order.getId(),new CaseController.ReturnRequest(ticket,"파손"));
+        cases.decide(admin,ticket,new CaseController.Decision(true,"반송 필요"));
+        cases.cancelReturn(admin,ticket,new CaseController.Intervention("양측 합의",file));
+        support.resolve(admin,ticket,"거래 진행");
+        assertThat(automatic.findAutoConfirmDue(100)).doesNotContain(parcel.getId());
+        assertThat(automatic.sendNotice(parcel.getId())).isTrue();
+        assertThat(automatic.autoConfirm(parcel.getId())).isEmpty();
+        confirmation.confirm(buyer,order.getId());
+        assertThat(state("select status from settlements where order_id=?",order.getId())).isEqualTo("HELD");
+    }
+
+    @Autowired com.kant.cardhub.shipment.application.ShipmentApplicationService shipping;
+    @Autowired com.kant.cardhub.shipment.application.ShipmentAutoConfirmationService automatic;
+
+    @Test
     void evidenceIsPrivateAndNeitherReturnNorUncertainTransferCanBeBypassed() throws Exception {
         var order=draft(null);
         UUID id=confirm(order);
@@ -421,7 +594,28 @@ class ReleasePostgresTest {
         assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"반품중")).isInstanceOf(BusinessException.class);
         settlements.change(admin,id,SettlementService.Action.CANCEL_CLAIM,null,"은행 미송금 확인");
         assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"반품중")).isInstanceOf(BusinessException.class);
+        db.update("update order_returns set approved_at=now()-interval '73 hours' where ticket_id=?",ticket);
+        var worker=new MarketplaceWorker(db,notifications,accounts);
+        tx.executeWithoutResult(ignored -> {worker.notifyLateReturns();worker.notifyLateReturns();});
+        assertThat(db.queryForObject("select count(*) from notifications where reference_id=? and dedupe_key like 'return-late:%'",
+                Long.class,ticket)).isEqualTo(2);
+        assertThat(state("select status from order_returns where ticket_id=?",ticket)).isEqualTo("APPROVED");
         cases.ship(buyer,ticket,new CaseController.Tracking("kr.cjlogistics","100000000001"));
+        var issue=new CaseController.Intervention("다른 카드가 반송됨",file);
+        assertThatThrownBy(()->cases.cancelReturn(seller,ticket,issue)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(()->cases.disputeReturn(admin,ticket,new CaseController.Intervention("증빙 없음",UUID.randomUUID())))
+                .isInstanceOf(BusinessException.class);
+        cases.disputeReturn(admin,ticket,issue);
+        cases.reply(seller,ticket,new OperationsController.Reply("반송 검토 요청"));
+        assertThat(cases.thread(buyer,ticket).data().messages().getFirst().get("actor_role")).isEqualTo("SELLER");
+        assertThat(cases.thread(buyer,ticket).data().orderNo()).isEqualTo(order.getOrderNo());
+        assertThat(orderApi.detail(seller,order.getId()).data().returnStatus()).isEqualTo("DISPUTED");
+        assertThat(orderApi.purchases(buyer,0,20).data().getFirst().openTicketId()).isEqualTo(ticket);
+        assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"검토 중")).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(()->support.resolve(admin,ticket,"종결")).isInstanceOf(BusinessException.class);
+        cases.correctTracking(admin,ticket,new CaseController.Correction(
+                new CaseController.Tracking("kr.cjlogistics","100000000002"),"운송장 재확인",file));
+        assertThat(state("select tracking_number from order_returns where ticket_id=?",ticket)).isEqualTo("100000000002");
         assertThatThrownBy(()->cases.receive(buyer,ticket)).isInstanceOf(BusinessException.class);
         cases.receive(seller,ticket);
         var refund=requests.adminRefund(admin,order.getId(),"반품 완료");
@@ -492,6 +686,24 @@ class ReleasePostgresTest {
             mappings.apply(target,json.readTree(source.replace("\"en\"","\"ja\"")));
             assertThat(references.get(ANCHOR,"PSA:10:")).isEmpty();
             assertThat(mappings.links(0).getFirst().lastError()).isEqualTo("IDENTITY_MISMATCH");
+        });
+    }
+
+    @Test
+    void payoutNeedsEveryCompletedDayAfterPayment() {
+        var order=draft(null);
+        confirm(order);
+        assertThatThrownBy(()->settlements.requireSynced(order.getId())).isInstanceOf(BusinessException.class);
+        tx.executeWithoutResult(status->{
+            status.setRollbackOnly();
+            db.update("update payments set approved_at=now()-interval '2 days' where order_id=?",order.getId());
+            var yesterday=java.time.LocalDate.now(ReconciliationService.SEOUL).minusDays(1);
+            String add="insert into reconciliation_days(day,checked_at,transaction_count) values(?,now(),0) on conflict do nothing";
+            db.update(add,yesterday.minusDays(1));
+            db.update("delete from reconciliation_days where day=?",yesterday);
+            assertThatThrownBy(()->settlements.requireSynced(order.getId())).isInstanceOf(BusinessException.class);
+            db.update(add,yesterday);
+            settlements.requireSynced(order.getId());
         });
     }
 

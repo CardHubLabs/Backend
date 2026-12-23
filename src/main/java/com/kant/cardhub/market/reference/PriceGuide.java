@@ -61,14 +61,16 @@ public class PriceGuide {
                     WHEN e.checked_at IS NOT NULL THEN 'CHECKED'
                     WHEN e.variant_id IS NOT NULL AND ? THEN 'PENDING'
                     ELSE 'UNAVAILABLE' END
-                FROM card_variants v
+                FROM card_variants target
+                LEFT JOIN verified_edition_sources source ON source.trading_id=target.id
+                JOIN card_variants v ON v.id=coalesce(source.official_id,target.id)
                 LEFT JOIN catalog_source_variants m ON m.variant_id=v.id AND m.source IN ('OPTCG','TCGDEX')
                 LEFT JOIN tcgdex_cards t ON t.card_id=v.card_id AND t.language=v.language
                 LEFT JOIN reference_price_checks checks ON checks.card_id=v.card_id
-                LEFT JOIN external_printings e ON e.variant_id=v.id
+                LEFT JOIN external_printings e ON e.variant_id=target.id
                 LEFT JOIN (SELECT status FROM catalog_sync_runs WHERE source='OPTCG' ORDER BY started_at DESC LIMIT 1) op
                     ON m.source='OPTCG'
-                WHERE v.id=?
+                WHERE target.id=?
                 """,(rs,n)->new State(Status.valueOf(rs.getString(1)),Status.valueOf(rs.getString(2))),graphEnabled,variant);
         var bySegment=new LinkedHashMap<Key,List<ReferencePriceStore.Quote>>();
         db.query("""
@@ -76,18 +78,20 @@ public class PriceGuide {
                     SELECT p.segment,p.provider,p.price_kind,p.currency,p.amount,p.product_id,
                            p.source_updated_at,p.fetched_at,null AS source_name
                     FROM reference_prices p JOIN card_variants v ON p.variant_id=v.id AND p.price_language=v.language
-                    WHERE p.variant_id=? AND p.provider IN ('OPTCG','CARDMARKET','TCGGRAPH')
+                    WHERE (p.variant_id=? OR p.variant_id=(select official_id from verified_edition_sources where trading_id=?))
+                      AND p.provider IN ('OPTCG','CARDMARKET','TCGGRAPH')
                       AND p.source_updated_at IS NOT NULL AND p.source_updated_at<=current_timestamp
                     UNION ALL
                     SELECT segment,'VERIFIED','VERIFIED',currency,amount,id::text,
                            price_date::timestamp AT TIME ZONE 'Asia/Seoul',verified_at,source_name
-                    FROM verified_reference_prices WHERE variant_id=? AND retired_at IS NULL
+                    FROM verified_reference_prices WHERE retired_at IS NULL
+                        AND (variant_id=? OR variant_id=(select official_id from verified_edition_sources where trading_id=?))
                 ) q LEFT JOIN fx_rates fx ON fx.currency=q.currency
                 ORDER BY q.segment,q.source_updated_at DESC NULLS LAST,q.provider
                 """,rs->{
                     Key key=Key.parse(rs.getString("segment"));
                     bySegment.computeIfAbsent(key,k->new ArrayList<>()).add(store.quote(rs));
-                },variant,variant);
+                },variant,variant,variant,variant);
         Status raw=state.raw();
         if (state.graded()==Status.FAILED || raw==Status.UNAVAILABLE) raw=state.graded();
         return new Guide(variant,raw,state.graded(),

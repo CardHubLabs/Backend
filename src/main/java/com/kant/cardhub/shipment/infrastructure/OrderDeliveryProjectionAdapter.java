@@ -21,6 +21,6 @@ public class OrderDeliveryProjectionAdapter implements OrderDeliveryProjectionPo
                 .map(shipment -> new DeliveryProjection(
                         shipment.getStatus().name(),
                         shipment.getDeliveredAt(),
-                        shipment.isAutoConfirmHeld()));
+                        shipment.isAutoConfirmHeld(),shipment.getAutoConfirmNoticeSentAt()));
     }
 }

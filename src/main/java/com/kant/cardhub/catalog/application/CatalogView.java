@@ -18,9 +18,9 @@ public final class CatalogView {
     public record Pack(String key, GameCode gameCode, String nameKo, List<UUID> setIds, List<PackEdition> editions) {}
     public record PackEdition(CardLanguage language, List<UUID> setIds, long cardCount, long listedCardCount) {}
     public record EditionAsk(CardLanguage language, long price, UUID variantId) {}
-    public record PrintingEdition(CardLanguage language, UUID cardId, UUID variantId, boolean sellerDeclared) {
+    public record PrintingEdition(CardLanguage language, UUID cardId, UUID variantId, boolean sellerDeclared, UUID officialVariantId) {
         public PrintingEdition(CardLanguage language, UUID cardId, UUID variantId) {
-            this(language,cardId,variantId,false);
+            this(language,cardId,variantId,false,null);
         }
     }
     public record CardSummary(
@@ -40,7 +40,7 @@ public final class CatalogView {
             Long activeLowestAsk,
             String setNameKo,
             List<EditionAsk> activeAsks,
-            UUID editionVariantId
+            UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName
     ) {}
     public record Variant(
             UUID id,
@@ -55,7 +55,7 @@ public final class CatalogView {
             String sourceImageId,
             String effect,
             String gameAttributes,
-            String thumbnailUrl, boolean sellerDeclared, UUID englishVariantId
+            String thumbnailUrl, boolean sellerDeclared, UUID englishVariantId, String sourceName
     ) {}
     public record CardDetail(
             UUID id,

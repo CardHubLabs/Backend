@@ -160,9 +160,15 @@ public class AdminService {
         return status;
     }
 
+    private void requireIndependentReviewer(UUID actor, UUID id) {
+        var order=orderRepository.findByIdForUpdate(id).orElseThrow(()->new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (actor.equals(order.getBuyerId()) || actor.equals(order.getSellerId()))
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+    }
+
     @Transactional
     public void releaseAutoConfirmHold(UUID adminId, UUID orderId) {
-        orderRepository.findByIdForUpdate(orderId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        requireIndependentReviewer(adminId,orderId);
         records.requireClear(orderId);
         shipmentAutoConfirmationService.releaseHold(orderId);
         log(adminId, "AUTO_CONFIRM_HOLD_RELEASE", orderId);
@@ -170,6 +176,7 @@ public class AdminService {
 
     @Transactional
     public void markShipmentDelivered(UUID adminId, UUID orderId, Instant deliveredAt) {
+        requireIndependentReviewer(adminId,orderId);
         shipmentTrackingService.markDeliveredBySystem(orderId, deliveredAt);
         log(adminId, "SHIPMENT_MANUAL_DELIVERED", orderId);
     }

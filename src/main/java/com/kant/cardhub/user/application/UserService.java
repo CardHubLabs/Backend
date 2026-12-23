@@ -104,7 +104,7 @@ public class UserService {
     }
 
     private void validateAge(LocalDate birthDate) {
-        LocalDate today = LocalDate.now(clock);
+        LocalDate today = LocalDate.now(clock.withZone(java.time.ZoneId.of("Asia/Seoul")));
         if (birthDate.isAfter(today) || Period.between(birthDate, today).getYears() < MINIMUM_AGE) {
             throw new BusinessException(ErrorCode.UNDERAGE);
         }

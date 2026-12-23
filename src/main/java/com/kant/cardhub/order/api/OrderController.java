@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
 import java.util.List;
+import com.kant.cardhub.order.application.OrderCaseRead;
 import java.util.UUID;
 
 @RestController
@@ -39,12 +40,22 @@ import java.util.UUID;
 public class OrderController {
 
     private final OrderApplicationService orderService;
+    private final OrderCaseRead cases;
+    private final com.kant.cardhub.order.infrastructure.OrderRepository orders;
+    private final OrderDeliveryProjectionPort deliveries;
+    private final com.kant.cardhub.storage.application.ObjectStoragePort storage;
     private final OrderConfirmationService confirmationService;
 
     private final com.kant.cardhub.review.infrastructure.ReviewRepository reviews;
 
     public OrderController(OrderApplicationService orderService, OrderConfirmationService confirmationService,
-                           com.kant.cardhub.review.infrastructure.ReviewRepository reviews) {
+                           com.kant.cardhub.review.infrastructure.ReviewRepository reviews,OrderCaseRead cases,
+                           com.kant.cardhub.order.infrastructure.OrderRepository orders,OrderDeliveryProjectionPort deliveries,
+                           com.kant.cardhub.storage.application.ObjectStoragePort storage) {
+        this.cases=cases;
+        this.orders=orders;
+        this.deliveries=deliveries;
+        this.storage=storage;
         this.reviews = reviews;
         this.orderService = orderService;
         this.confirmationService = confirmationService;
@@ -118,7 +129,22 @@ public class OrderController {
         OrderApplicationService.OrderDetail detail = orderService.getDetailForParticipant(actorId, orderId);
         return ApiResponse.success(OrderResponse.from(
                 detail.order(), detail.legacyShippingAddress(), detail.shippingAddress(),
-                detail.deliveryProjection(), reviews.existsByOrderId(orderId)));
+                detail.deliveryProjection(), reviews.existsByOrderId(orderId),cases.one(orderId)));
+    }
+
+    public record AdminPhoto(UUID listingId,String url) {}
+    public record AdminOrder(OrderResponse order,List<AdminPhoto> photos) {}
+
+    @GetMapping("/admin/orders/{orderId}")
+    @org.springframework.transaction.annotation.Transactional(readOnly=true)
+    public ApiResponse<AdminOrder> adminOrder(@PathVariable UUID orderId) {
+        var order=orders.findById(orderId).orElseThrow(()->new com.kant.cardhub.common.error.BusinessException(
+                com.kant.cardhub.common.error.ErrorCode.ORDER_NOT_FOUND));
+        var details=OrderResponse.from(order,null,null,deliveries.findByOrderId(orderId).orElse(null),
+                reviews.existsByOrderId(orderId),cases.one(orderId));
+        var photos=order.getItems().stream().filter(item->item.getPrimaryImageStorageKey()!=null)
+                .map(item->new AdminPhoto(item.getListingId(),storage.publicUrl(item.getPrimaryImageStorageKey()))).toList();
+        return ApiResponse.success(new AdminOrder(details,photos));
     }
 
     @GetMapping("/users/me/orders")
@@ -128,8 +154,7 @@ public class OrderController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return ApiResponse.success(orderService.purchases(buyerId, page, size).stream()
-                .map(OrderSummary::from).toList());
+        return ApiResponse.success(summaries(orderService.purchases(buyerId, page, size)));
     }
 
     @GetMapping("/users/me/sales")
@@ -139,8 +164,7 @@ public class OrderController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return ApiResponse.success(orderService.sales(sellerId, page, size).stream()
-                .map(OrderSummary::from).toList());
+        return ApiResponse.success(summaries(orderService.sales(sellerId, page, size)));
     }
 
     @PostMapping("/orders/{orderId}/cancel")
@@ -305,30 +329,36 @@ public class OrderController {
             @Schema(description = "자동 구매확정 사전 알림 예정 시각(UTC)", nullable = true, example = "2026-09-08T03:15:00Z")
             Instant autoConfirmNoticeAt,
             boolean paymentInFlight, Instant shipBy, int feeBps, boolean disputeOpen,
-            boolean reviewed, List<OrderItemResponse> items
+            boolean reviewed, String refundActor, String refundStatus, UUID openTicketId, String returnStatus,
+            List<OrderItemResponse> items
     ) {
         static OrderResponse from(Order order) {
-            return from(order, null, null, null, false);
+            return from(order, null, null, null, false,OrderCaseRead.EMPTY);
         }
 
         static OrderResponse from(
                 Order order,
                 String shippingAddress,
                 ShippingAddressSnapshot shippingAddressSnapshot,
-                OrderDeliveryProjectionPort.DeliveryProjection deliveryProjection, boolean reviewed
+                OrderDeliveryProjectionPort.DeliveryProjection deliveryProjection, boolean reviewed,OrderCaseRead.State state
         ) {
             FulfillmentStatus fulfillmentStatus = FulfillmentStatus.from(order.getStatus(), deliveryProjection);
             AutoConfirmationStatus autoStatus = order.isDisputeOpen() ? AutoConfirmationStatus.HOLD : AutoConfirmationStatus.from(order.getStatus(), deliveryProjection);
-            Instant deliveredAt = order.isDisputeOpen() || deliveryProjection == null ? null : deliveryProjection.deliveredAt();
+            Instant deliveredAt = order.isDisputeOpen() || deliveryProjection == null || deliveryProjection.autoConfirmHeld()
+                    ? null : deliveryProjection.deliveredAt();
+            Instant notice=deliveredAt==null?null:deliveryProjection.noticeSentAt();
+            Instant due=deliveredAt==null?null:deliveredAt.plus(Shipment.AUTO_CONFIRM_DELAY);
+            if (notice!=null && due.isBefore(notice.plusSeconds(86400))) due=notice.plusSeconds(86400);
             return new OrderResponse(
                     order.getId(), order.getOrderNo(), order.getBuyerId(), order.getSellerId(), order.getItemSubtotal(),
                     order.getShippingFee(), order.getTotalAmount(), order.getStatus(),
                     order.getReservationExpiresAt(), order.getConfirmedAt(),
                     shippingAddress, shippingAddressSnapshot,
                     fulfillmentStatus, autoStatus,
-                    deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_DELAY),
+                    due,
                     deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY),
                     order.isPaymentInFlight(), order.getShipBy(), order.getFeeBps(), order.isDisputeOpen(), reviewed,
+                    order.getRefundActor(),state.refundStatus(),state.openTicketId(),state.returnStatus(),
                     order.getItems().stream().map(OrderItemResponse::from).toList());
         }
     }
@@ -379,6 +409,11 @@ public class OrderController {
         }
     }
 
+    private List<OrderSummary> summaries(List<Order> page) {
+        var states=cases.get(page.stream().map(Order::getId).toList());
+        return page.stream().map(order->OrderSummary.from(order,states.getOrDefault(order.getId(),OrderCaseRead.EMPTY))).toList();
+    }
+
     public record OrderSummary(
             UUID id,
             String orderNo,
@@ -386,12 +421,13 @@ public class OrderController {
             UUID sellerId,
             long totalAmount,
             OrderStatus status,
-            Instant createdAt
+            Instant createdAt, String refundActor, String refundStatus, UUID openTicketId, String returnStatus
     ) {
-        static OrderSummary from(Order order) {
+        static OrderSummary from(Order order,OrderCaseRead.State state) {
             return new OrderSummary(
                     order.getId(), order.getOrderNo(), order.getBuyerId(), order.getSellerId(),
-                    order.getTotalAmount(), order.getStatus(), order.getCreatedAt());
+                    order.getTotalAmount(), order.getStatus(), order.getCreatedAt(),
+                    order.getRefundActor(),state.refundStatus(),state.openTicketId(),state.returnStatus());
         }
     }
 }
