@@ -96,7 +96,9 @@ public class TcgdexCatalogStore {
                 SELECT c.language,c.source_id,c.failures FROM tcgdex_cards c
                 JOIN tcgdex_sets s ON s.language=c.language AND s.source_id=c.set_source_id
                 JOIN tcgdex_control t ON t.pilot_started AND t.backfill_after<=?
-                WHERE NOT s.is_digital AND c.card_id IS NOT NULL AND c.details_fetched_at IS NULL AND c.next_fetch_at<=?
+                WHERE NOT s.is_digital AND c.card_id IS NOT NULL AND c.next_fetch_at<=?
+                  AND (c.details_fetched_at IS NULL OR EXISTS (
+                    SELECT 1 FROM cards x WHERE x.id=c.card_id AND (x.rarity IS NULL OR x.category IS NULL OR x.detail_status='REVIEW')))
                 ORDER BY c.next_fetch_at,c.language,c.source_id LIMIT 1
                 """,(rs,n)->new Task(Kind.CARD,rs.getString(1),rs.getString(2),rs.getInt(3)),now(),now());
         if(due.isEmpty()) return null;
@@ -156,6 +158,11 @@ public class TcgdexCatalogStore {
             return new Outcome(0, 0);
         }
         JsonNode cards = set.get("cards");
+        if (cards!=null && cards.isArray() && cards.isEmpty() && Set.of("wp","jumbo","sp").contains(setId)) {
+            jdbc.update("update tcgdex_sets set next_scan_at=?,failures=0,last_error=null where language=? and source_id=?",
+                    future(Duration.ofDays(30)),language,setId);
+            return new Outcome(0,0);
+        }
         if (cards == null || !cards.isArray() || cards.isEmpty()) throw new IllegalArgumentException("Empty or invalid set card list");
         String name = TcgdexClient.text(set, "name");
         if (!valid(name, 150)) throw new IllegalArgumentException("Invalid set name");
@@ -214,11 +221,11 @@ public class TcgdexCatalogStore {
                     continue;
                 }
                 indexedCard = UUID.randomUUID();
-                String image = TcgdexClient.text(brief,"image");
+                String image = galleryImage(language,setId,local,TcgdexClient.text(brief,"image"));
                 if (image != null && image.length()>990) image=null;
-                jdbc.update("INSERT INTO cards(id,card_set_id,name,name_en,name_ja,card_number,name_ko,detail_status,image_url,thumbnail_url,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'INDEXED',?,?,?,?)",
+                jdbc.update("INSERT INTO cards(id,card_set_id,name,name_en,name_ja,card_number,name_ko,detail_status,image_url,thumbnail_url,created_at,updated_at,rarity) VALUES(?,?,?,?,?,?,?,'INDEXED',?,?,?,?,?)",
                     indexedCard,setUuid,TcgdexClient.text(brief,"name"),language.equals("EN")?TcgdexClient.text(brief,"name"):null,
-                    language.equals("JA")?TcgdexClient.text(brief,"name"):null,local,CatalogNames.pokemon(language,setId,local,id,TcgdexClient.text(brief,"name")),image==null?null:image+"/high.webp",image==null?null:image+"/low.webp",now(),now());
+                    language.equals("JA")?TcgdexClient.text(brief,"name"):null,local,CatalogNames.pokemon(language,setId,local,id,TcgdexClient.text(brief,"name")),image==null?null:image+"/high.webp",image==null?null:image+"/low.webp",now(),now(),CatalogNames.rarity(language,id));
                 jdbc.update("UPDATE tcgdex_cards SET card_id=? WHERE language=? AND source_id=?",indexedCard,language,id);
             }
         }
@@ -268,6 +275,10 @@ public class TcgdexCatalogStore {
                  WHERE c.language = ? AND c.source_id = ?
                 """, language, id);
         String expectedSet = (String) work.get("set_source_id");
+        image=galleryImage(language,expectedSet,number,image);
+        if ("none".equalsIgnoreCase(rarity)) rarity=null;
+        if ("rare_holo".equalsIgnoreCase(rarity)||"rare holo".equalsIgnoreCase(rarity)) rarity="Holo Rare";
+        if (rarity==null) rarity=CatalogNames.rarity(language,id);
         UUID set = (UUID) work.get("card_set_id");
         UUID card = (UUID) work.get("card_id");
         boolean firstImport = card == null;
@@ -295,8 +306,17 @@ public class TcgdexCatalogStore {
         }
         if (language.equals("EN")) jdbc.update("UPDATE cards SET name = CASE WHEN name = name_en THEN ? ELSE name END, name_en = ?, rarity = COALESCE(?, rarity), updated_at = ? WHERE id = ?", name, name, rarity, now(), card);
         else jdbc.update("UPDATE cards SET name = CASE WHEN name = name_ja THEN ? ELSE name END, name_ja = ?, rarity = COALESCE(?, rarity), updated_at = ? WHERE id = ?", name, name, rarity, now(), card);
+        String category=TcgdexClient.text(detail,"category");
+        String energy=TcgdexClient.text(detail,"energyType");
+        if ("Energy".equalsIgnoreCase(category) && energy==null && "EN".equals(language))
+            energy=name.matches("(?i)(Basic )?(Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal|Fairy) Energy")?"Basic":"Special";
+        String localized=CatalogNames.pokemon(language,expectedSet,number,id,name);
+        if (localized==null && language.equals("EN"))
+            localized=CatalogNames.verifiedEnglishName(name,TcgdexClient.text(detail,"illustrator"));
+        jdbc.update("update cards set category=coalesce(?,category),energy_type=?,name_ko=coalesce(name_ko,?) where id=?",
+                valid(category,24)?category:null,valid(energy,16)?energy:null,localized,card);
         ObjectNode attributes = mapper.createObjectNode();
-        for (String field : List.of("id","localId","name","set","image","rarity","variants","updated")) {
+        for (String field : List.of("id","localId","name","set","image","rarity","variants","updated","category","energyType","illustrator")) {
             if (detail.has(field)) attributes.set(field,detail.get(field));
         }
         List<Printing> printings = printings(detail);
@@ -306,8 +326,7 @@ public class TcgdexCatalogStore {
             List<UUID> mapped=jdbc.queryForList("SELECT variant_id FROM catalog_source_variants WHERE source=? AND source_key=?",UUID.class,SOURCE,key);
             // A formerly generic finish must not be silently split into several sellable products.
             if (p.key().startsWith("variant:")) {
-                Integer legacy=jdbc.queryForObject("SELECT count(*) FROM catalog_source_variants WHERE source=? AND source_key=?",Integer.class,SOURCE,language+":"+id+":"+p.finish());
-                if(legacy!=null&&legacy>0){review(run,key,"Detailed printings conflict with a legacy generic finish",detail.toString());reviews++;continue;}
+                if (!retireUnusedLegacy(language+":"+id+":"+p.finish(),card)){review(run,key,"Detailed printings conflict with a legacy generic finish",detail.toString());reviews++;continue;}
             }
             UUID variant;
             ObjectNode evidence=attributes.deepCopy();
@@ -348,6 +367,42 @@ public class TcgdexCatalogStore {
             future(Duration.ofDays(1)),now(),language,id);
         prices.checked(card);
         return new Outcome(1,reviews);
+    }
+
+    // Never move a customer's listing, favorite, grade or history to a newly split finish.
+    private boolean retireUnusedLegacy(String key,UUID card) {
+        var matches=jdbc.queryForList("""
+            select v.id from catalog_source_variants m join card_variants v on v.id=m.variant_id
+            where m.source='TCGDEX' and m.source_key=? for update of v
+            """,UUID.class,key);
+        if (matches.isEmpty()) return true;
+        UUID v=matches.getFirst();
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("""
+            select exists(select 1 from card_variants where id=? and card_id=? and not seller_declared)
+             and not exists(select 1 from listings where card_variant_id=?)
+             and not exists(select 1 from favorites where card_variant_id=?)
+             and not exists(select 1 from price_alerts where card_variant_id=?)
+             and not exists(select 1 from order_items where card_variant_id=? or english_variant_snapshot=?)
+             and not exists(select 1 from trades where card_variant_id=?)
+             and not exists(select 1 from market_price_stats where card_variant_id=?)
+             and not exists(select 1 from card_variants where english_variant_id=? or official_variant_id=?)
+             and not exists(select 1 from verified_reference_prices where variant_id=?)
+             and not exists(select 1 from external_printings where variant_id=?)
+             and not exists(select 1 from catalog_source_variants where variant_id=? and source_key<>?)
+            """,Boolean.class,v,card,v,v,v,v,v,v,v,v,v,v,v,v,key))) return false;
+        jdbc.update("delete from reference_prices where variant_id=?",v);
+        jdbc.update("delete from catalog_source_variants where variant_id=? and source_key=?",v,key);
+        jdbc.update("delete from card_variants where id=?",v);
+        return true;
+    }
+
+    static String galleryImage(String language,String set,String number,String original) {
+        if (original!=null || !"EN".equals(language) || set==null || number==null) return original;
+        String code=set.toLowerCase(java.util.Locale.ROOT);
+        if (!Set.of("swsh9tg","swsh10tg","swsh11tg","swsh12tg","swsh12.5gg","swsh4.5sv").contains(code)) return null;
+        String prefix=code.substring(code.length()-2).toUpperCase(java.util.Locale.ROOT);
+        String key=number.toUpperCase(java.util.Locale.ROOT);
+        return key.matches(prefix+"[0-9]+") ? "https://assets.tcgdex.net/en/swsh/"+code.substring(0,code.length()-2)+"/"+key : null;
     }
 
     private record Printing(String key,String finish,boolean listable,JsonNode detail,boolean uniqueProductFinish,boolean foilBucketUnambiguous) {

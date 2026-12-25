@@ -78,9 +78,10 @@ public class OnePieceCatalogStore {
                 continue;
             }
             jdbc.update("""
-                    INSERT INTO card_sets(id, game_id, name, code, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (game_id, code) DO NOTHING
-                    """, UUID.randomUUID(), game, p.setName(), p.setCode(), now, now);
+                    INSERT INTO card_sets(id, game_id, name, code, released_at, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, (select released_at from optcg_release_dates where code=upper(?)), ?, ?)
+                    ON CONFLICT (game_id, code) DO NOTHING
+                    """, UUID.randomUUID(), game, p.setName(), p.setCode(), p.setCode(), now, now);
             UUID set = jdbc.queryForObject("SELECT id FROM card_sets WHERE game_id = ? AND code = ?", UUID.class, game, p.setCode());
             UUID card;
             if (p.number() == null) {

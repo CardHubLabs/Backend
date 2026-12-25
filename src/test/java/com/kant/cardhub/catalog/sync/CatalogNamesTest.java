@@ -4,6 +4,15 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class CatalogNamesTest {
+    @org.junit.jupiter.api.Test
+    void galleryArtAndNamesRequireVerifiedKeys() {
+        assertThat(TcgdexCatalogStore.galleryImage("EN","swsh9tg","TG01",null))
+                .isEqualTo("https://assets.tcgdex.net/en/swsh/swsh9/TG01");
+        assertThat(TcgdexCatalogStore.galleryImage("JA","swsh9tg","TG01",null)).isNull();
+        assertThat(TcgdexCatalogStore.galleryImage("EN","swsh9tg","01",null)).isNull();
+        assertThat(CatalogNames.verifiedEnglishName("Pikachu","unknown")).isNull();
+        assertThat(CatalogNames.rarity("JA","base1-4")).isNull();
+    }
     @Test void matchingAndAliasesAreSeparate() {
         assertThat(CatalogNames.onePiece("OP01-001")).isEqualTo("롤로노아 조로");
         assertThat(CatalogNames.onePiece(null)).isNull();

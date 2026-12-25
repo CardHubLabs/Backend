@@ -313,6 +313,14 @@ class ReleasePostgresTest {
         assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("DELIVERED");
     }
 
+    @Test
+    void releasedDateAndKoreanPackNameAreAvailableToSearch() {
+        assertThat(state("select released_at::text from optcg_release_dates where code='OP-01' and ? is not null",seller))
+                .isEqualTo("2022-12-02");
+        assertThat(db.queryForObject("select name_ko from catalog_set_names where code='OP-01'",String.class))
+                .isEqualTo("로맨스 던");
+    }
+
     private Order draft(UUID offer) {
         return orders.createSingle(buyer,listing,offer,"Seoul test address");
     }

@@ -19,9 +19,11 @@ public class CatalogSearch {
         WITH base AS (
             SELECT c.id,c.name,c.name_ko,c.name_en,c.name_ja,c.card_number,c.image_url,c.rarity,
                    s.name AS set_name,s.code,g.code AS game,
-                   concat_ws(' ',c.name,c.name_ko,c.name_en,c.name_ja,c.card_number,s.name,c.rarity) AS words,
+                   concat_ws(' ',c.name,c.name_ko,c.name_en,c.name_ja,c.card_number,s.name,s.code,n.name_ko,c.rarity,
+                       case s.code when 'TCGDEX:EN:sv03' then 'SV3 OBF' when 'TCGDEX:EN:sv07' then 'SV7 SCR' end) AS words,
                    CASE g.code WHEN 'POKEMON' THEN :pokemon WHEN 'ONE_PIECE' THEN :onepiece ELSE :q END AS alias
             FROM cards c JOIN card_sets s ON s.id=c.card_set_id JOIN card_games g ON g.id=s.game_id
+            LEFT JOIN catalog_set_names n ON n.code=s.code
             WHERE (:allSets OR s.id IN (:sets)) AND (:game='' OR g.code=:game)
         ), matches AS (
             SELECT b.*,CASE WHEN :q='' THEN 0
@@ -41,7 +43,10 @@ public class CatalogSearch {
             JOIN card_variants v ON v.id=l.card_variant_id
             WHERE :lang='EN' AND v.english_variant_id IS NOT NULL GROUP BY v.english_variant_id
         ), choices AS (
-            SELECT b.*,v.id AS printing,a.price,v.image_url AS artwork,v.version
+            SELECT b.*,v.id AS printing,a.price,v.image_url AS artwork,v.version,
+                case when v.version_type='NORMAL' then 0 else 1 end as edition_rank,
+                case when v.print_type='REVERSE_HOLO' or v.game_attributes ~* '"(stamp|stamps|foil|subtype)"[ ]*:'
+                     or v.version ~* '1st|first.edition|shadowless' then 1 else 0 end as special_rank
             FROM matches b LEFT JOIN card_variants v ON v.card_id=b.id
                 AND (:lang='' OR v.language=:lang) AND (:kind='' OR v.version_type=:kind)
             LEFT JOIN (SELECT id,min(price) AS price FROM offers GROUP BY id) a ON a.id=v.id
@@ -52,7 +57,7 @@ public class CatalogSearch {
         ), chosen AS (
             SELECT DISTINCT ON (id) * FROM choices
             ORDER BY id, CASE WHEN :byPrice THEN price END ASC NULLS LAST,
-                (artwork=image_url) DESC NULLS LAST, artwork IS NULL,version,printing
+                edition_rank,special_rank,(artwork=image_url) DESC NULLS LAST, artwork IS NULL,version,printing
         )
         """;
 
@@ -61,6 +66,8 @@ public class CatalogSearch {
         ORDER BY CASE WHEN :sort='price-asc' THEN price END ASC NULLS LAST,
                  CASE WHEN :sort='price-desc' THEN price END DESC NULLS LAST,
                  CASE WHEN :sort='set-order' THEN set_name END,
+                 CASE WHEN :sort='set-order' THEN substring(card_number from '^[^0-9]*') END,
+                 CASE WHEN :sort='set-order' THEN cast(substring(card_number from '[0-9]+') as numeric) END,
                  CASE WHEN :sort='set-order' THEN card_number END,
                  relevance, CASE WHEN :sort='name' THEN coalesce(name_ko,name) END, name,card_number,id
         LIMIT :size OFFSET :offset
@@ -82,6 +89,7 @@ public class CatalogSearch {
         args.put("byPrice",listed || minimum!=null || maximum!=null || "price-asc".equals(sort) || "price-desc".equals(sort));
         args.put("minPrice",minimum==null?-1L:minimum);
         args.put("maxPrice",maximum==null?-1L:maximum);
+        if (query.contains(" ")) query=query.replaceAll("(?<=\\d)/\\d+(?=\\s|$)","");
         args.put("q",query);
         args.put("pokemon",CatalogNames.search("POKEMON",query));
         args.put("onepiece",CatalogNames.search("ONE_PIECE",query));

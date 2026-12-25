@@ -136,7 +136,7 @@ public class CatalogService {
                     printing!=null && printing.getRarity()!=null ? printing.getRarity() : card.getRarity(),
                     card.getDetailStatus(),image,preview,game,set.getName(),row.price(),catalogPacks.name(game,set),
                     editionAsks,row.printing(),printing==null?null:printing.getVersionType(),
-                    printing==null?null:printing.getPrintType(),source);
+                    printing==null?null:printing.getPrintType(),source,card.getCategory(),card.getEnergyType());
         }).toList();
         return new CatalogView.Page<>(items,page,size,result.total(),(int)((result.total()+size-1)/size));
     }
@@ -166,7 +166,7 @@ public class CatalogService {
                 card.getId(), card.getCardSetId(), card.getName(), card.getCardNumber(),
                 card.getNameKo(), card.getNameEn(), card.getNameJa(), card.getRarity(), variants,
                 card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(),
-                game, set.getName(), catalogPacks.name(game, set)
+                game, set.getName(), catalogPacks.name(game, set),card.getCategory(),card.getEnergyType()
         );
     }
 
@@ -502,7 +502,7 @@ public class CatalogService {
         return new CatalogView.CardSummary(
                 card.getId(), card.getCardSetId(), card.getName(), card.getCardNumber(),
                 card.getNameKo(), card.getNameEn(), card.getNameJa(), card.getRarity(),
-                card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(), null, null, null, null, List.of(), null, null, null, null
+                card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(), null, null, null, null, List.of(), null, null, null, null, card.getCategory(), card.getEnergyType()
         );
     }
 

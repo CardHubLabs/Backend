@@ -51,7 +51,7 @@ public final class OnePieceSnapshot {
                     : source.category().equals("promo") ? "PROMO"
                     : normalized.contains("parallel") || imageId.matches("(?i).*_(p|pr)[0-9]+.*") ? "PARALLEL"
                     : number != null && imageId.equalsIgnoreCase(number) ? "NORMAL" : "UNKNOWN";
-            String print = normalized.contains("holo") || normalized.contains("foil") ? "HOLO" : "UNKNOWN";
+            String print = normalized.matches(".*\\b(holo|foil)\\b.*") ? "HOLO" : "UNKNOWN";
             ObjectNode attributes = mapper.createObjectNode();
             for (String field : List.of("date_scraped", "don_id", "optcg_don_name", "set_id", "set_name")) {
                 JsonNode value = row.get(field);

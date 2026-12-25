@@ -40,7 +40,7 @@ public final class CatalogView {
             Long activeLowestAsk,
             String setNameKo,
             List<EditionAsk> activeAsks,
-            UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName
+            UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName, String category, String energyType
     ) {}
     public record Variant(
             UUID id,
@@ -72,7 +72,7 @@ public final class CatalogView {
             String thumbnailUrl,
             GameCode gameCode,
             String setName,
-            String setNameKo
+            String setNameKo, String category, String energyType
     ) {}
     public record VariantCard(UUID id, String name, CardLanguage language, String version, PrintType printType) {}
     public record Page<T>(List<T> items, int page, int size, long totalElements, int totalPages) {}

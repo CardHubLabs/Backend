@@ -43,6 +43,18 @@ public class CatalogNames implements ApplicationRunner {
         return "EN".equals(language) ? NAMES.get("EN\t" + (id + "|" + name).toLowerCase(Locale.ROOT)) : null;
     }
 
+    static String verifiedEnglishName(String name,String illustrator) {
+        if (name==null || illustrator==null) return null;
+        String printed=NAMES.get("CARD\t"+name.toLowerCase(Locale.ROOT));
+        String credit=illustrator.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
+        return printed!=null && !credit.isEmpty() && NAMES.containsKey("CREDIT\t"+credit+"|"+printed.toLowerCase(Locale.ROOT))
+                ? printed : null;
+    }
+
+    static String rarity(String language,String id) {
+        return "EN".equals(language) ? NAMES.get("RARITY\t"+id.toLowerCase(Locale.ROOT)) : null;
+    }
+
     /** Only search aliases are translated. They never populate the official display name. */
     public static String search(String game, String query) {
         String key = query.toLowerCase(Locale.ROOT).replaceAll("[\\s.·・]", "");
@@ -60,6 +72,12 @@ public class CatalogNames implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        var missing=db.query("""
+            select c.id,t.source_id from tcgdex_cards t join cards c on c.id=t.card_id
+            where t.language='EN' and c.rarity is null
+            """,(rs,n)->new Object[]{rarity("EN",rs.getString(2)),rs.getObject(1)});
+        db.batchUpdate("update cards set rarity=? where id=? and rarity is null",
+                missing.stream().filter(row->row[0]!=null).toList());
         var entries = db.query("""
             SELECT c.id,c.card_number,c.name_en,c.name_ja,t.language,t.set_source_id,t.source_id,
                    EXISTS(SELECT 1 FROM catalog_source_variants m JOIN card_variants v ON m.variant_id=v.id

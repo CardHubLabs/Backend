@@ -11,11 +11,11 @@ import java.util.Set;
 @Embeddable
 @lombok.EqualsAndHashCode
 public class Grading {
+    private static final Set<String> HALF_STEPS = Set.of("10","9.5","9","8.5","8","7.5","7","6.5","6","5.5",
+            "5","4.5","4","3.5","3","2.5","2","1.5","1");
     private static final Map<String, Set<String>> SCALES = Map.of(
-        "PSA", Set.of("10","9","8","7","6","5","4","3","2","1","AUTH"),
-        "BGS", Set.of("10","9.5","9","8.5","8","7.5","7","6.5","6","5"),
-        "CGC", Set.of("10","9.5","9","8.5","8","7.5","7","6.5","6","5"),
-        "SGC", Set.of("10","9.5","9","8.5","8","7.5","7","6","5","4"));
+        "PSA", Set.of("10","9","8.5","8","7.5","7","6.5","6","5.5","5","4.5","4","3.5","3","2.5","2","1.5","1","AUTH"),
+        "BGS", HALF_STEPS, "CGC", HALF_STEPS, "SGC", HALF_STEPS);
     @Column(name="grading_company", length=10) private String company;
     @Column(name="grading_grade", length=10) private String grade;
     @Column(name="grading_label", length=50) private String label;
