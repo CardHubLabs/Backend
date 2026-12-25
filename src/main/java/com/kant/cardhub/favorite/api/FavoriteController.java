@@ -29,7 +29,10 @@ public class FavoriteController {
 
     private final FavoriteService favoriteService;
 
-    public FavoriteController(FavoriteService favoriteService) {
+    private final com.kant.cardhub.catalog.application.CatalogService catalog;
+
+    public FavoriteController(FavoriteService favoriteService,com.kant.cardhub.catalog.application.CatalogService catalog) {
+        this.catalog=catalog;
         this.favoriteService = favoriteService;
     }
 
@@ -124,7 +127,7 @@ public class FavoriteController {
             @RequestParam(defaultValue = "20") int size
     ) {
         Page<Favorite> result = favoriteService.list(userId, page, size);
-        return ApiResponse.success(FavoritePageResponse.from(result));
+        return ApiResponse.success(FavoritePageResponse.from(result,catalog.cardsForVariants(result.getContent().stream().map(Favorite::getCardVariantId).toList())));
     }
 
     public record FavoriteResponse(
@@ -136,12 +139,14 @@ public class FavoriteController {
                     nullable = true,
                     example = "786d3e18-ab50-4573-acd4-012356c4fe04"
             ) UUID listingId,
-            @Schema(description = "관심 등록 시각(UTC)", example = "2026-09-02T03:15:00Z") Instant createdAt
+            @Schema(description = "관심 등록 시각(UTC)", example = "2026-09-02T03:15:00Z") Instant createdAt,
+            com.kant.cardhub.catalog.application.CatalogView.VariantCard card
     ) {
-        static FavoriteResponse from(Favorite favorite) {
+        static FavoriteResponse from(Favorite favorite) { return from(favorite,null); }
+        static FavoriteResponse from(Favorite favorite,com.kant.cardhub.catalog.application.CatalogView.VariantCard card) {
             return new FavoriteResponse(
                     favorite.getId(), favorite.getCardVariantId(),
-                    favorite.getListingId(), favorite.getCreatedAt());
+                    favorite.getListingId(), favorite.getCreatedAt(),card);
         }
     }
 
@@ -152,9 +157,9 @@ public class FavoriteController {
             long totalElements,
             int totalPages
     ) {
-        static FavoritePageResponse from(Page<Favorite> result) {
+        static FavoritePageResponse from(Page<Favorite> result,java.util.Map<UUID,com.kant.cardhub.catalog.application.CatalogView.VariantCard> cards) {
             return new FavoritePageResponse(
-                    result.getContent().stream().map(FavoriteResponse::from).toList(),
+                    result.getContent().stream().map(f->FavoriteResponse.from(f,cards.get(f.getCardVariantId()))).toList(),
                     result.getNumber(),
                     result.getSize(),
                     result.getTotalElements(),

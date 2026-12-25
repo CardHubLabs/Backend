@@ -38,7 +38,9 @@ public class ShopController {
     }
     public record Product(UUID id, UUID variantId, UUID englishVariantId, UUID cardId, String name,
                           String gameCode, String language, String condition, String gradingCompany, String grade,
-                          long price, long shippingFee, String photoUrl) {}
+                          long price, long shippingFee, String photoUrl,
+                          UUID setId, String setName, String cardNumber, String rarity, String versionType,
+                          String printType, String sourceName, String imageUrl) {}
     public record PsaCard(UUID cardId, UUID englishVariantId, String name, String imageUrl, String language,
                           UUID variantId, long count, long lowestTotal, UUID cheapestListingId) {}
 
@@ -113,9 +115,11 @@ public class ShopController {
             default -> throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         };
         var rows = db.query("""
-            select l.id,v.id,en.id,c.id,coalesce(c.name_ko,c.name),g.code,v.language,l.card_condition,
+            select l.id,v.id,en.id,c.id,coalesce(c.name_ko,v.source_name,c.name),g.code,v.language,l.card_condition,
               l.grading_company,l.grading_grade,l.price,l.shipping_fee,
-              (select coalesce(thumbnail_storage_key,storage_key) from listing_images where listing_id=l.id order by sort_order limit 1)
+              (select coalesce(thumbnail_storage_key,storage_key) from listing_images where listing_id=l.id order by sort_order limit 1),
+              s.id,s.name,c.card_number,coalesce(v.rarity,c.rarity),v.version_type,v.print_type,v.source_name,
+              coalesce(v.image_url,en.image_url,c.thumbnail_url,c.image_url)
             """+ PRODUCTS + """
             where l.seller_id=? and (?::varchar is null or g.code=?)
               and cardhub_matches(?,concat_ws(' ',c.name,c.name_ko,c.name_en,c.name_ja,c.card_number,s.name,
@@ -124,7 +128,9 @@ public class ShopController {
             """ + order + ",l.id limit ? offset ?", (r,n)-> new Product(r.getObject(1,UUID.class),r.getObject(2,UUID.class),
                 r.getObject(3,UUID.class),r.getObject(4,UUID.class),r.getString(5),r.getString(6),r.getString(7),
                 r.getString(8),r.getString(9),r.getString(10),r.getLong(11),r.getLong(12),
-                r.getString(13)==null?null:storage.publicUrl(r.getString(13))),
+                r.getString(13)==null?null:storage.publicUrl(r.getString(13)),
+                r.getObject(14,UUID.class),r.getString(15),r.getString(16),r.getString(17),
+                r.getString(18),r.getString(19),r.getString(20),r.getString(21)),
             id,game==null?null:game.name(),game==null?null:game.name(),q,size+1,offset(page,size));
         return ApiResponse.success(Page.of(rows,page,size));
     }

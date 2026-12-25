@@ -75,6 +75,15 @@ public class PriceAlertService {
         return createInternal(userId, variantId, null, baselinePrice, requestedThreshold,segment);
     }
 
+    @Transactional
+    public PriceAlert absolute(UUID user,UUID variant,String segment,long amount) {
+        validateCreation(user,variant,null,segment);
+        if (listingPriceReader.cardName(variant)==null) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        var alert=priceAlertRepository.saveAndFlush(PriceAlert.absolute(user,variant,segment,amount,clock.instant()));
+        if (lowest(variant,segment).orElse(Long.MAX_VALUE)<=amount) evaluateVariant(variant);
+        return alert;
+    }
+
     private PriceAlert createInternal(
             UUID userId,
             UUID variantId,
@@ -158,6 +167,7 @@ public class PriceAlertService {
     /** Recalculates the active lowest price and evaluates every alert for the card variant. */
     @Transactional
     public int evaluateVariant(UUID cardVariantId) {
+        String cardName=null;
         var prices = new java.util.HashMap<String, java.util.OptionalLong>();
         List<PriceAlert> alerts = priceAlertRepository
                 .findAllByCardVariantIdAndActiveTrueOrderByCreatedAtAsc(cardVariantId);
@@ -171,11 +181,12 @@ public class PriceAlertService {
                 continue;
             }
             alert.trigger(currentPrice, now);
+            if (cardName==null) cardName=listingPriceReader.cardName(cardVariantId);
             notificationService.send(new NotificationCommand(
                     alert.getUserId(),
                     NotificationType.PRICE_ALERT,
-                    "관심 카드의 최저가가 내려갔어요",
-                    "등록 당시 최저가보다 " + alert.getThresholdPercentage() + "% 이상 낮아졌습니다.",
+                    "관심 카드가 설정한 가격에 도달했어요",
+                    cardName+" · 최저 매물가 "+currentPrice+"원",
                     "CARD_VARIANT",
                     cardVariantId,
                     "PRICE_ALERT:" + alert.getId()

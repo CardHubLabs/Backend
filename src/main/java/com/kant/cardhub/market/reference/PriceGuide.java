@@ -51,7 +51,7 @@ public class PriceGuide {
     @Transactional(readOnly=true)
     public Guide get(UUID variant) {
         State state=db.queryForObject("""
-                SELECT CASE
+                SELECT target_card.detail_status='REVIEW' OR source_card.detail_status='REVIEW' AS blocked, CASE
                     WHEN t.last_error IS NOT NULL OR (m.source='OPTCG' AND op.status='FAILED') THEN 'FAILED'
                     WHEN t.requested OR (m.source='OPTCG' AND op.status='RUNNING') THEN 'PENDING'
                     WHEN m.source IS NOT NULL AND checks.checked_at IS NOT NULL THEN 'CHECKED'
@@ -64,6 +64,8 @@ public class PriceGuide {
                 FROM card_variants target
                 LEFT JOIN verified_edition_sources source ON source.trading_id=target.id
                 JOIN card_variants v ON v.id=coalesce(source.official_id,target.id)
+                JOIN cards target_card ON target_card.id=target.card_id
+                JOIN cards source_card ON source_card.id=v.card_id
                 LEFT JOIN catalog_source_variants m ON m.variant_id=v.id AND m.source IN ('OPTCG','TCGDEX')
                 LEFT JOIN tcgdex_cards t ON t.card_id=v.card_id AND t.language=v.language
                 LEFT JOIN reference_price_checks checks ON checks.card_id=v.card_id
@@ -71,7 +73,8 @@ public class PriceGuide {
                 LEFT JOIN (SELECT status FROM catalog_sync_runs WHERE source='OPTCG' ORDER BY started_at DESC LIMIT 1) op
                     ON m.source='OPTCG'
                 WHERE target.id=?
-                """,(rs,n)->new State(Status.valueOf(rs.getString(1)),Status.valueOf(rs.getString(2))),graphEnabled,variant);
+                """,(rs,n)->rs.getBoolean("blocked")?null:new State(Status.valueOf(rs.getString(2)),Status.valueOf(rs.getString(3))),graphEnabled,variant);
+        if (state==null) return new Guide(variant,Status.UNAVAILABLE,Status.UNAVAILABLE,List.of());
         var bySegment=new LinkedHashMap<Key,List<ReferencePriceStore.Quote>>();
         db.query("""
                 SELECT q.*,fx.krw_rate,fx.rate_date FROM (
@@ -93,7 +96,7 @@ public class PriceGuide {
                     bySegment.computeIfAbsent(key,k->new ArrayList<>()).add(store.quote(rs));
                 },variant,variant,variant,variant);
         Status raw=state.raw();
-        if (state.graded()==Status.FAILED || raw==Status.UNAVAILABLE) raw=state.graded();
+        // An outage in the grading feed does not change the raw collection state.
         return new Guide(variant,raw,state.graded(),
                 bySegment.entrySet().stream().map(e->new Group(e.getKey(),e.getValue())).toList());
     }

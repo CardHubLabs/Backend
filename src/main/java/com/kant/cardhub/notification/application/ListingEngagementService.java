@@ -71,12 +71,16 @@ public class ListingEngagementService {
                    AND f.user_id <> ?
                 """, UUID.class, variantId, sellerId);
 
+        if (recipients.isEmpty()) return;
+        String name=jdbcTemplate.queryForObject("""
+            select coalesce(c.name_ko,v.source_name,c.name) from card_variants v join cards c on c.id=v.card_id where v.id=?
+            """,String.class,variantId);
         for (UUID recipientId : recipients) {
             notificationService.send(new NotificationCommand(
                     recipientId,
                     NotificationType.LISTING_ALERT,
                     "관심 카드의 새 매물이 등록됐어요",
-                    "관심 있게 본 카드와 같은 종류의 매물을 확인해 보세요.",
+                    name+" · 새 매물을 확인해 보세요.",
                     "LISTING",
                     listingId,
                     "LISTING_ALERT:" + listingId + ":" + recipientId

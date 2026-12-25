@@ -96,13 +96,28 @@ public class TossPaymentGateway implements PaymentGateway {
         try {
             var current=restClient.get().uri("/v1/payments/{paymentKey}",key)
                     .retrieve().body(TossPaymentResponse.class);
-            return classifyReview(key,orderId,amount,current);
+            var result=classifyReview(key,orderId,amount,current);
+            return result==Review.OTHER_ORDER ? verifyOrderAbsent(orderId,result) : result;
         } catch (RestClientResponseException ex) {
             return ex.getStatusCode().value()==404 && "NOT_FOUND_PAYMENT".equals(providerCode(ex.getResponseBodyAsString()))
-                    ? Review.MISSING : Review.UNRESOLVED;
+                    ? verifyOrderAbsent(orderId,Review.MISSING) : Review.UNRESOLVED;
         } catch (org.springframework.web.client.RestClientException ex) {
             return Review.UNRESOLVED;
         }
+    }
+
+    // A foreign or unknown payment key says nothing about the merchant's own order.
+    private Review verifyOrderAbsent(String orderId,Review absent) {
+        try {
+            restClient.get().uri("/v1/payments/orders/{orderId}",orderId)
+                    .retrieve().toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value()==404 && "NOT_FOUND_PAYMENT".equals(providerCode(ex.getResponseBodyAsString())))
+                return absent;
+        } catch (org.springframework.web.client.RestClientException ex) {
+            return Review.UNRESOLVED;
+        }
+        return Review.UNRESOLVED;
     }
 
     static Review classifyReview(String key,String orderId,long amount,TossPaymentResponse current) {
@@ -182,8 +197,9 @@ public class TossPaymentGateway implements PaymentGateway {
         return switch (status) {
             case "DONE", "APPROVED" -> PaymentGatewayResult.approved(
                     status, parseInstant(approvedAt));
-            case "ABORTED", "EXPIRED" ->
-                    PaymentGatewayResult.declined(status);
+            case "ABORTED", "EXPIRED" -> approvedAt==null
+                    ? PaymentGatewayResult.declined(status)
+                    : PaymentGatewayResult.unknown("TOSS_APPROVAL_UNVERIFIED");
             case "CANCELED" -> balanceAmount != null && balanceAmount == 0L
                     ? PaymentGatewayResult.declined(status)
                     : PaymentGatewayResult.unknown("TOSS_CANCELLATION_AMOUNT_UNVERIFIED");

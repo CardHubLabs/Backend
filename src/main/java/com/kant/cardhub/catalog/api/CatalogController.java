@@ -93,6 +93,7 @@ public class CatalogController {
             @RequestParam(required = false) @Size(max = 100) String query,
             @RequestParam(required = false) @Size(max = 100) String rarity,
             @RequestParam(required = false) VersionType versionType,
+            @RequestParam(required = false) com.kant.cardhub.listing.domain.CardCondition condition,
             @RequestParam(defaultValue = "false") boolean onlyListed,
             @RequestParam(required = false) @Min(0) Long minPrice,
             @RequestParam(required = false) @Min(0) Long maxPrice,
@@ -101,7 +102,7 @@ public class CatalogController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
         return ApiResponse.success(catalogService.cards(
-                setId, gameCode, query, rarity, versionType, onlyListed, minPrice, maxPrice, sort, page, size, packKey, language));
+                setId, gameCode, query, rarity, versionType, onlyListed, minPrice, maxPrice, sort, page, size, packKey, language,condition));
     }
 
     @GetMapping("/catalog/cards/rarities")

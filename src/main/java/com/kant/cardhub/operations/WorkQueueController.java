@@ -17,7 +17,7 @@ public class WorkQueueController {
     private final JdbcTemplate db;
     private final MarketAudit audit;
 
-    public enum Kind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING }
+    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING }
     public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page) {}
 
     private static final String WORK = """
@@ -42,9 +42,9 @@ public class WorkQueueController {
 
     @GetMapping("/work-queue")
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
-    public ApiResponse<Queue> queue(@RequestParam(required=false) Kind kind,@RequestParam(defaultValue="0") int page) {
+    public ApiResponse<Queue> queue(@RequestParam(required=false) WorkKind kind,@RequestParam(defaultValue="0") int page) {
         Map<String,Long> counts=new LinkedHashMap<>();
-        for (var key:Kind.values()) counts.put(key.name(),0L);
+        for (var key:WorkKind.values()) counts.put(key.name(),0L);
         db.query("select kind,count(*) from ("+WORK+") w group by kind",rs->{
             counts.put(rs.getString(1),rs.getLong(2));
         });

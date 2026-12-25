@@ -36,6 +36,38 @@ public class VerifiedPrices {
     public record Entry(UUID id,PriceGuide.Key key,BigDecimal amount,String currency,String sourceName,LocalDate priceDate) {}
     public record Review(UUID variantId,Boolean priority,List<Entry> entries) {}
 
+    public record Row(UUID variantId, UUID englishVariantId, String name, String cardNumber, String setName,
+                      CardLanguage language, String versionType, Entry price, boolean stale) {}
+    public record Page(List<Row> items, int page, int size, boolean hasNext) {}
+
+    @Transactional(readOnly=true)
+    public Page list(int page,int size,boolean staleOnly) {
+        if (page<0 || size<1 || size>100) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        var rows=db.query("""
+            with active as (
+                select *, price_date::timestamp at time zone 'Asia/Seoul' < ? as stale
+                from verified_reference_prices where retired_at is null
+            )
+            select p.*,case when v.language='EN' then v.id else v.english_variant_id end anchor,
+                   coalesce(c.name_ko,v.source_name,c.name) display_name,c.card_number,s.name set_name,
+                   v.language,v.version_type
+            from active p join card_variants v on v.id=p.variant_id join cards c on c.id=v.card_id
+            join card_sets s on s.id=c.card_set_id
+            where (not ? or p.stale) order by p.price_date,p.id limit ? offset ?
+            """,(rs,n)->new Row(rs.getObject("variant_id",UUID.class),rs.getObject("anchor",UUID.class),
+                rs.getString("display_name"),rs.getString("card_number"),rs.getString("set_name"),
+                CardLanguage.valueOf(rs.getString("language")),rs.getString("version_type"),
+                entry(rs),rs.getBoolean("stale")),
+            Timestamp.from(clock.instant().minus(java.time.Duration.ofDays(7))),staleOnly,size+1,(long)page*size);
+        return new Page(rows.stream().limit(size).toList(),page,size,rows.size()>size);
+    }
+
+    private static Entry entry(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Entry(rs.getObject("id",UUID.class),PriceGuide.Key.parse(rs.getString("segment")),
+                rs.getBigDecimal("amount"),rs.getString("currency"),rs.getString("source_name"),
+                rs.getObject("price_date",LocalDate.class));
+    }
+
     @Transactional(readOnly=true)
     public Review review(UUID target,CardLanguage language) {
         var edition=catalog.variantEditions(target).stream().filter(v->v.language()==language).findFirst();
@@ -47,9 +79,7 @@ public class VerifiedPrices {
         List<Entry> entries=db.query("""
                 SELECT * FROM verified_reference_prices WHERE variant_id=? AND retired_at IS NULL
                 ORDER BY segment
-                """,(rs,n)->new Entry(rs.getObject("id",UUID.class),PriceGuide.Key.parse(rs.getString("segment")),
-                rs.getBigDecimal("amount"),rs.getString("currency"),rs.getString("source_name"),
-                rs.getObject("price_date",LocalDate.class)),variant);
+                """,(rs,n)->entry(rs),variant);
         return new Review(variant,priority,entries);
     }
 

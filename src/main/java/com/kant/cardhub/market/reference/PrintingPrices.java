@@ -22,13 +22,21 @@ public class PrintingPrices {
     private final MarketAudit audit;
 
     public record Target(UUID variant, String product, String language, String game) {}
-    public record Link(UUID variantId, String productId, Instant checkedAt, String lastError) {}
+    public record Link(UUID variantId, String productId, Instant checkedAt, String lastError,
+                       String name, String language, String setName, String cardNumber, String versionType) {}
 
     public List<Link> links(int page) {
-        return db.query("select * from external_printings order by next_check,variant_id limit 50 offset ?",(r,n)->
+        return db.query("""
+                select p.*, coalesce(c.name_ko,v.source_name,c.name) display_name, v.language,
+                       s.name set_name,c.card_number,v.version_type
+                from external_printings p join card_variants v on p.variant_id=v.id
+                join cards c on c.id=v.card_id join card_sets s on s.id=c.card_set_id
+                order by p.next_check,p.variant_id limit 50 offset ?
+                """,(r,n)->
                 new Link(r.getObject("variant_id",UUID.class),r.getString("product_id"),
                         r.getTimestamp("checked_at")==null?null:r.getTimestamp("checked_at").toInstant(),
-                        r.getString("last_error")),MarketAudit.offset(page));
+                        r.getString("last_error"),r.getString("display_name"),r.getString("language"),
+                        r.getString("set_name"),r.getString("card_number"),r.getString("version_type")),MarketAudit.offset(page));
     }
 
     @Transactional

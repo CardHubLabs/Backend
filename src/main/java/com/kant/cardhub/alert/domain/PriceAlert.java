@@ -102,7 +102,21 @@ public class PriceAlert {
         this.updatedAt = now;
     }
 
+    @Column(name="target_price",updatable=false)
+    private Long targetPrice;
+
+    public Long getTargetPrice() { return targetPrice; }
+
+    public static PriceAlert absolute(UUID user, UUID variant, String segment,long amount,Instant now) {
+        if (amount<500 || amount>100_000_000L) throw new IllegalArgumentException("희망 가격 범위를 확인해 주세요.");
+        PriceAlert alert=new PriceAlert(UUID.randomUUID(),user,variant,null,0,DEFAULT_THRESHOLD_PERCENTAGE,now);
+        alert.thresholdPercentage=0;
+        alert.targetPrice=amount;
+        return alert.forSegment(segment);
+    }
+
     public boolean shouldTrigger(long currentPrice) {
+        if (targetPrice!=null) return active && currentPrice>0 && currentPrice<=targetPrice;
         return active && currentPrice >= 0
                 && currentPrice * 100L <= baselinePrice * (100L - thresholdPercentage);
     }

@@ -143,6 +143,7 @@ class ReleasePostgresTest {
                 .andExpect(jsonPath("$.data.order.shippingAddress").doesNotExist())
                 .andExpect(jsonPath("$.data.order.shippingAddressSnapshot").doesNotExist());
         mvc.perform(get("/api/v1/market/cards/batch?variantIds="+ANCHOR)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/market/reference-prices/batch?variantIds="+ANCHOR)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/users/me/listings?status=BAD").with(member)).andExpect(status().isBadRequest());
         mvc.perform(post("/api/v1/listings").with(member).contentType("text/plain").content("invalid"))
                 .andExpect(status().isUnsupportedMediaType());
@@ -157,7 +158,8 @@ class ReleasePostgresTest {
                 .andExpect(jsonPath("$.data.lastFour").value("7890"))
                 .andExpect(jsonPath("$.data.number").doesNotExist())
                 .andExpect(jsonPath("$.data.phone").doesNotExist());
-        for (String path : java.util.List.of("sellers","settlements","certificate-reviews","audit-logs","support","verified-prices/"+ANCHOR+"/editions/EN")) {
+        for (String path : java.util.List.of("sellers","settlements","certificate-reviews","audit-logs","support","verified-prices","work-queue","trades",
+                "listings/"+listing,"verified-prices/"+ANCHOR+"/editions/EN")) {
             mvc.perform(get("/api/v1/admin/"+path).with(member)).andExpect(status().isForbidden());
             mvc.perform(get("/api/v1/admin/"+path).with(operator)).andExpect(status().isOk());
         }
@@ -297,6 +299,20 @@ class ReleasePostgresTest {
     }
 
     @Test
+    void blockingASoldListingFreezesPayoutEvenAfterTheListingIsCleared() {
+        var order=draft(null);
+        var payout=confirm(order);
+        adminService.blockListing(admin,listing,"진품 여부 확인");
+        assertThat(state("select status from settlements where id=?",payout)).isEqualTo("HELD");
+        adminService.unblockListing(admin,listing);
+        assertThatThrownBy(()->settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"해제"))
+                .isInstanceOf(BusinessException.class);
+        workQueue.resolve(admin,order.getId(),new OperationsController.Reason("증빙 검토 완료"));
+        settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"검토 확인");
+        assertThat(state("select status from settlements where id=?",payout)).isEqualTo("SCHEDULED");
+    }
+
+    @Test
     void suspendedSellerCanShipAndDeliveryDelayIsNotifiedOnce() {
         var order=draft(null);
         pay(order);
@@ -306,7 +322,7 @@ class ReleasePostgresTest {
         var worker=new MarketplaceWorker(db,notifications,accounts);
         worker.notifyDeliveryDelay();
         worker.notifyDeliveryDelay();
-        assertThat(workQueue.queue(WorkQueueController.Kind.DELIVERY_DELAY,0).data().counts().get("DELIVERY_DELAY")).isPositive();
+        assertThat(workQueue.queue(WorkQueueController.WorkKind.DELIVERY_DELAY,0).data().counts().get("DELIVERY_DELAY")).isPositive();
         assertThat(db.queryForObject("select count(*) from notifications where reference_id=? and user_id=? and type='DELIVERY_DELAY'",
                 Long.class,order.getId(),admin)).isOne();
         adminService.markShipmentDelivered(admin,order.getId(),null,"proof-1");
@@ -341,6 +357,12 @@ class ReleasePostgresTest {
     @Test
     void quoteSurvivesCancellationAndIsConsumedOnceOnApproval() {
         var offer = offers.create(buyer,listing,8000);
+        assertThat(listings.detail(listing,buyer).myOffer().id()).isEqualTo(offer.id());
+        assertThat(listings.detail(listing).myOffer()).isNull();
+        assertThat(listings.detail(listing,admin).myOffer()).isNull();
+        var pending=offers.mine(buyer,com.kant.cardhub.offer.application.OfferRole.BUYER,
+                0,20,com.kant.cardhub.offer.domain.OfferStatus.PENDING);
+        assertThat(pending.items().getFirst().card().variantId()).isEqualTo(ANCHOR);
         var mine=listings.mine(seller,com.kant.cardhub.listing.domain.ListingEffectiveStatus.ACTIVE,
                 "4/102","offers",0,1);
         assertThat(mine.items().getFirst().pendingOfferCount()).isOne();
@@ -554,13 +576,20 @@ class ReleasePostgresTest {
         Order order=draft(null);
         assertThat(collection.portfolio(buyer,null).quantity()).isZero();
         confirm(order);
-        assertThat(orderApi.detail(buyer,order.getId()).data().reviewed()).isFalse();
+        var detail=orderApi.detail(buyer,order.getId()).data();
+        assertThat(detail.reviewed()).isFalse();
+        assertThat(detail.itemCount()).isOne();
+        assertThat(detail.sellerNickname()).isNotBlank();
+        assertThat(detail.firstItemName()).isEqualTo(detail.items().getFirst().listingTitle());
+        assertThat(detail.items().getFirst().card().variantId()).isEqualTo(ANCHOR);
         assertThat(market.recentTrades(ANCHOR,100,"NEAR_MINT",null,null,null).data())
                 .extracting(t->t.listingId()).contains(listing);
         assertThat(market.recentTrades(ANCHOR,100,null,"PSA","10",null).data())
                 .extracting(t->t.listingId()).doesNotContain(listing);
         assertThat(collection.portfolio(buyer,null).quantity()).isOne();
         assertThat(collection.portfolio(buyer,null).cost()).isEqualTo(10000);
+        assertThat(collection.portfolio(buyer,null).pricedCost()).isEqualTo(10000);
+        assertThat(collection.portfolio(seller,null).sales().getFirst().card().setId()).isNotNull();
         assertThat(collection.portfolio(seller,null).salesWithoutCost()).isOne();
         assertThat(collection.history(buyer,null,7)).hasSize(7);
         assertThat(collection.dex(buyer,null,null,true,0,20).owned()).isOne();
@@ -709,6 +738,23 @@ class ReleasePostgresTest {
         assertThat(state("select status from settlements where id=?",id)).isEqualTo("REVERSED");
     }
     @Test
+    void targetPriceFiresOnceWhenFirstMatchingListingAppears() {
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            db.update("update listings set status='HIDDEN' where card_variant_id=? and status='ACTIVE'",ANCHOR);
+            var alarm=alerts.absolute(buyer,ANCHOR,"NEAR_MINT",10000L);
+            assertThat(alarm.isActive()).isTrue();
+            assertThat(alerts.evaluateVariant(ANCHOR)).isZero();
+            db.update("update listings set status='ACTIVE',card_condition='MINT' where id=?",listing);
+            assertThat(alerts.evaluateVariant(ANCHOR)).isZero();
+            db.update("update listings set card_condition='NEAR_MINT' where id=?",listing);
+            assertThat(alerts.evaluateVariant(ANCHOR)).isOne();
+            assertThat(alerts.evaluateVariant(ANCHOR)).isZero();
+            assertThat(alarm.getTriggeredPrice()).isEqualTo(10000L);
+        });
+    }
+
+    @Test
     void verifiedPricesStayInTheirEditionAndNeverBecomeSales() {
         tx.executeWithoutResult(status -> {
             status.setRollbackOnly();
@@ -720,6 +766,8 @@ class ReleasePostgresTest {
             assertThat(ko).isNotEqualTo(ANCHOR);
             var entries=verified.review(ANCHOR,CardLanguage.KO).entries();
             assertThat(entries).hasSize(1);
+            assertThat(verified.list(0,100,true).items()).anyMatch(row->row.variantId().equals(ko)
+                    && row.stale() && row.price().id().equals(entries.getFirst().id()));
             assertThat(market.priceGuide(ANCHOR).data().segments()).isEmpty();
             assertThat(market.priceGuide(ko).data().segments()).singleElement().satisfies(g->{
                 assertThat(g.key()).isEqualTo(new PriceGuide.Key(null,"PSA","10",null));

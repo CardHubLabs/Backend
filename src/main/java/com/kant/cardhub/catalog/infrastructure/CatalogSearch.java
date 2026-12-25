@@ -5,14 +5,17 @@ import com.kant.cardhub.catalog.sync.CatalogNames;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import java.util.*;
+import com.kant.cardhub.market.reference.ReferencePriceStore;
+import com.kant.cardhub.listing.domain.CardCondition;
 
 /** Select the displayed printing before filtering, sorting, counting or paging. */
 @Repository
 public class CatalogSearch {
     private final NamedParameterJdbcTemplate db;
-    public CatalogSearch(NamedParameterJdbcTemplate db) { this.db=db; }
+    private final ReferencePriceStore prices;
+    public CatalogSearch(NamedParameterJdbcTemplate db,ReferencePriceStore prices) { this.db=db; this.prices=prices; }
 
-    public record Row(UUID card, UUID printing, Long price, long count) {}
+    public record Row(UUID card, UUID printing, Long price, long count,ReferencePriceStore.Quote quote) {}
     public record Result(List<Row> rows, long total) {}
 
     private static final String SEARCH = """
@@ -35,11 +38,14 @@ public class CatalogSearch {
             WHERE :q='' OR cardhub_matches(:q,b.words) OR cardhub_matches(b.alias,b.words)
                   OR (catalog_key(:q)<>'' AND strpos(catalog_key(b.words),catalog_key(:q))>0)
                   OR (catalog_key(b.alias)<>'' AND strpos(catalog_key(b.words),catalog_key(b.alias))>0)
+        ), filtered AS (
+            SELECT card_variant_id,price FROM available_listings
+            WHERE :condition<0 OR raw_condition_rank(card_condition)<=:condition
         ), offers AS (
-            SELECT v.id,min(l.price) AS price FROM available_listings l
+            SELECT v.id,min(l.price) AS price FROM filtered l
             JOIN card_variants v ON v.id=l.card_variant_id GROUP BY v.id
             UNION ALL
-            SELECT v.english_variant_id,min(l.price) FROM available_listings l
+            SELECT v.english_variant_id,min(l.price) FROM filtered l
             JOIN card_variants v ON v.id=l.card_variant_id
             WHERE :lang='EN' AND v.english_variant_id IS NOT NULL GROUP BY v.english_variant_id
         ), choices AS (
@@ -62,8 +68,10 @@ public class CatalogSearch {
         """;
 
     private static final String ORDER = """
-        SELECT id,printing,price,count(*) OVER () AS total FROM chosen
-        ORDER BY CASE WHEN :sort='price-asc' THEN price END ASC NULLS LAST,
+        SELECT c.id,c.printing,c.price,count(*) OVER () AS total,q.*
+        FROM chosen c LEFT JOIN raw_reference_quotes q ON q.target_id=c.printing
+        ORDER BY CASE WHEN :sort='reference-desc' AND NOT q.stale THEN q.krw END DESC NULLS LAST,
+                 CASE WHEN :sort='price-asc' THEN price END ASC NULLS LAST,
                  CASE WHEN :sort='price-desc' THEN price END DESC NULLS LAST,
                  CASE WHEN :sort='set-order' THEN set_name END,
                  CASE WHEN :sort='set-order' THEN substring(card_number from '^[^0-9]*') END,
@@ -74,7 +82,7 @@ public class CatalogSearch {
         """;
 
     public Result find(List<UUID> sets, GameCode game,String query,String rarity,CardLanguage language,String prefix,
-                       VersionType kind,boolean listed,Long minimum,Long maximum,String sort,int page,int size) {
+                       VersionType kind,boolean listed,Long minimum,Long maximum,String sort,int page,int size,CardCondition condition) {
         if (page<0 || size<1 || size>100 || minimum!=null && maximum!=null && minimum>maximum)
             throw new IllegalArgumentException("검색 범위를 확인해 주세요.");
         Map<String,Object> args=new HashMap<>();
@@ -85,8 +93,9 @@ public class CatalogSearch {
         args.put("prefix",prefix);
         args.put("kind",kind==null?"":kind.name());
         args.put("rarity",rarity);
-        args.put("listed",listed);
-        args.put("byPrice",listed || minimum!=null || maximum!=null || "price-asc".equals(sort) || "price-desc".equals(sort));
+        args.put("condition",condition==null?-1:condition.ordinal());
+        args.put("listed",listed || condition!=null);
+        args.put("byPrice",condition!=null || listed || minimum!=null || maximum!=null || "price-asc".equals(sort) || "price-desc".equals(sort));
         args.put("minPrice",minimum==null?-1L:minimum);
         args.put("maxPrice",maximum==null?-1L:maximum);
         if (query.contains(" ")) query=query.replaceAll("(?<=\\d)/\\d+(?=\\s|$)","");
@@ -97,7 +106,8 @@ public class CatalogSearch {
         args.put("offset",(long)page*size);
         args.put("size",size);
         List<Row> rows=db.query(SEARCH+ORDER,args,(rs,i) -> new Row(rs.getObject("id",UUID.class),
-                rs.getObject("printing",UUID.class), rs.getObject("price",Long.class),rs.getLong("total")));
+                rs.getObject("printing",UUID.class), rs.getObject("price",Long.class),rs.getLong("total"),
+                rs.getObject("target_id")==null?null:prices.quote(rs)));
         long total=rows.isEmpty() ? (page==0 ? 0L : db.queryForObject(SEARCH+"SELECT count(*) FROM chosen",args,Long.class))
                 : rows.getFirst().count();
         return new Result(rows,total);

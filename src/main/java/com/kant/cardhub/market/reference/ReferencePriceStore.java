@@ -53,14 +53,28 @@ public class ReferencePriceStore {
         return jdbc.query("""
             SELECT p.*,fx.krw_rate,fx.rate_date,null AS source_name FROM reference_prices p
             JOIN card_variants v ON v.id=p.variant_id AND p.price_language=v.language
+            JOIN cards src ON src.id=v.card_id AND src.detail_status<>'REVIEW'
+            JOIN card_variants target ON target.id=?
+            JOIN cards dest ON dest.id=target.card_id AND dest.detail_status<>'REVIEW'
             LEFT JOIN fx_rates fx ON fx.currency=p.currency
             WHERE (p.variant_id=? OR p.variant_id=(select official_id from verified_edition_sources where trading_id=?))
               AND segment=? AND provider IN ('OPTCG','CARDMARKET','TCGGRAPH')
               AND source_updated_at<=current_timestamp ORDER BY provider,price_kind
-            """,(rs,n)->quote(rs),variant,variant,segment);
+            """,(rs,n)->quote(rs),variant,variant,variant,segment);
     }
 
-    Quote quote(ResultSet rs) throws SQLException {
+    public java.util.Map<UUID,Quote> rawBatch(List<UUID> ids) {
+        if (ids.isEmpty() || ids.size()>50 || ids.stream().anyMatch(java.util.Objects::isNull))
+            throw new IllegalArgumentException("판본을 1~50개 지정해 주세요.");
+        var result=new java.util.LinkedHashMap<UUID,Quote>();
+        ids.forEach(id->result.put(id,null));
+        jdbc.query("select * from raw_reference_quotes where target_id=any(cast(? as uuid[]))", rs->{
+            result.put(rs.getObject("target_id",UUID.class),quote(rs));
+        },(Object)ids.toArray(UUID[]::new));
+        return result;
+    }
+
+    public Quote quote(ResultSet rs) throws SQLException {
         Instant fetched=rs.getTimestamp("fetched_at").toInstant();
         Instant source=rs.getTimestamp("source_updated_at")==null?null:rs.getTimestamp("source_updated_at").toInstant();
         String currency=rs.getString("currency"), provider=rs.getString("provider");

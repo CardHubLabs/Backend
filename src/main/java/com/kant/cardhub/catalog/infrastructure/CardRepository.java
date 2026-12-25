@@ -57,9 +57,12 @@ public interface CardRepository extends JpaRepository<Card, UUID> {
             from CardVariant en, CardVariant v, Listing l
             where en.id in :anchors and (v.id=en.id or v.englishVariantId=en.id) and l.cardVariantId=v.id and
             """ + PUBLIC_ASK + """
+            and (:conditionRank<0 or case cast(l.cardCondition as String)
+              when 'MINT' then 0 when 'NEAR_MINT' then 1 when 'LIGHT_PLAYED' then 2
+              when 'MODERATELY_PLAYED' then 3 when 'HEAVILY_PLAYED' then 4 else 5 end <= :conditionRank)
             group by en.id,v.id,v.language order by min(l.price),v.id
             """)
-    List<Ask> asksForPrintings(List<UUID> anchors);
+    List<Ask> asksForPrintings(List<UUID> anchors,int conditionRank);
 
     @Query("""
             select distinct c.rarity from Card c, CardSet s, CardGame g

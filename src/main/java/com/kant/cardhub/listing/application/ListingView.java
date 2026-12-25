@@ -74,7 +74,7 @@ public final class ListingView {
             com.kant.cardhub.listing.domain.Grading grading,
             CatalogView.VariantCard card,
             String sellerNickname, Double sellerRating, Long sellerReviewCount, Long sellerConfirmedSales,
-            long version
+            long version, com.kant.cardhub.offer.application.OfferView.Detail myOffer
     ) {}
 
     public record Page<T>(List<T> items, int page, int size, long totalElements, int totalPages) {}

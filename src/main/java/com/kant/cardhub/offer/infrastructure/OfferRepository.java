@@ -21,6 +21,10 @@ public interface OfferRepository extends JpaRepository<Offer, UUID> {
     Optional<UUID> listingIdFor(@Param("id") UUID id);
     boolean existsByListingIdAndStatusInAndExpiresAtAfter(UUID listingId, Collection<OfferStatus> statuses, Instant now);
     boolean existsByListingIdAndBuyerIdAndStatusIn(UUID listingId, UUID buyerId, Collection<OfferStatus> statuses);
+    Page<Offer> findAllByBuyerIdAndStatus(UUID buyerId, OfferStatus status, Pageable pageable);
+    Page<Offer> findAllBySellerIdAndStatus(UUID sellerId, OfferStatus status, Pageable pageable);
+    java.util.Optional<Offer> findFirstByListingIdAndBuyerIdAndStatusInAndExpiresAtAfterOrderByCreatedAtDesc(
+        UUID listingId,UUID buyerId,Collection<OfferStatus> status,Instant now);
     Page<Offer> findAllByBuyerId(UUID buyerId, Pageable pageable);
     Page<Offer> findAllBySellerId(UUID sellerId, Pageable pageable);
     List<Offer> findAllByListingIdAndStatusIn(UUID listingId, Collection<OfferStatus> statuses);

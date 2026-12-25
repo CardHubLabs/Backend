@@ -128,11 +128,13 @@ public class AdminService {
 
     @Transactional
     public void blockListing(UUID adminId, UUID listingId, String reason) {
+        // Checkout locks the seller first. Payment finalization locks the order before the listing.
+        UUID seller = listingRepository.sellerOf(listingId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
+        userRepository.findByIdForUpdate(seller).orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        settlements.reviewRisk(adminId,seller,listingId);
         Listing listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
-        if (listing.getStatus()==com.kant.cardhub.listing.domain.ListingStatus.SOLD) {
-            settlements.reviewRisk(adminId,listing.getSellerId(),listingId);
-        }
         listing.block(adminId, reason, Instant.now(clock));
         moderationNotice(listing,"매물이 차단됐습니다.",reason);
         cartItemRepository.deleteAllByListingId(listingId);

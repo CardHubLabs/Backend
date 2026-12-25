@@ -40,7 +40,7 @@ class CartServiceTest {
     @BeforeEach
     void setUp() {
         service = new CartService(
-                cartRepository, listingRepository, Clock.fixed(NOW, ZoneOffset.UTC), activeUserLock);
+                cartRepository, listingRepository, Clock.fixed(NOW, ZoneOffset.UTC), activeUserLock,org.mockito.Mockito.mock(com.kant.cardhub.catalog.application.CatalogService.class));
     }
 
     @Test

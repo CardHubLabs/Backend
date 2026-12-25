@@ -27,17 +27,19 @@ public class CartService {
     private final CartItemRepository cartRepository;
     private final ListingRepository listingRepository;
     private final Clock clock;
+    private final com.kant.cardhub.catalog.application.CatalogService catalog;
     private final ActiveUserLock activeUserLock;
 
     public CartService(
             CartItemRepository cartRepository,
             ListingRepository listingRepository,
             Clock clock,
-            ActiveUserLock activeUserLock
+            ActiveUserLock activeUserLock,com.kant.cardhub.catalog.application.CatalogService catalog
     ) {
         this.cartRepository = cartRepository;
         this.listingRepository = listingRepository;
         this.clock = clock;
+        this.catalog=catalog;
         this.activeUserLock = activeUserLock;
     }
 
@@ -57,7 +59,7 @@ public class CartService {
         }
         try {
             CartItem item = cartRepository.saveAndFlush(CartItem.create(userId, listingId, clock.instant()));
-            return toItem(item, listing);
+            return toItem(item, listing,true,catalog.cardsForVariants(List.of(listing.getCardVariantId())));
         } catch (DataIntegrityViolationException exception) {
             throw new BusinessException(ErrorCode.CART_ITEM_ALREADY_EXISTS);
         }
@@ -68,8 +70,10 @@ public class CartService {
         Map<UUID, Listing> listings = new HashMap<>();
         listingRepository.findAllById(cartItems.stream().map(CartItem::getListingId).toList())
                 .forEach(listing -> listings.put(listing.getId(), listing));
+        var cards=catalog.cardsForVariants(listings.values().stream().map(Listing::getCardVariantId).distinct().toList());
+        var hidden=listings.isEmpty()?java.util.Set.<UUID>of():listingRepository.unavailableIds(listings.keySet());
         List<CartView.Item> items = cartItems.stream()
-                .map(item -> toItem(item, listings.get(item.getListingId())))
+                .map(item -> toItem(item, listings.get(item.getListingId()),!hidden.contains(item.getListingId()),cards))
                 .toList();
 
         Map<UUID, List<CartView.Item>> bySeller = new LinkedHashMap<>();
@@ -100,17 +104,19 @@ public class CartService {
         cartRepository.delete(item);
     }
 
-    private CartView.Item toItem(CartItem item, Listing listing) {
+    private CartView.Item toItem(CartItem item, Listing listing, boolean visible,
+                                 Map<UUID,com.kant.cardhub.catalog.application.CatalogView.VariantCard> cards) {
         if (listing == null) {
             return new CartView.Item(
                     item.getId(), item.getListingId(), null, null, 0, 0, ListingStatus.DELETED, false,
-                    item.getCreatedAt()
+                    item.getCreatedAt(),ListingStatus.DELETED,null,com.kant.cardhub.listing.domain.ListingEffectiveStatus.DELETED,null
             );
         }
         return new CartView.Item(
                 item.getId(), listing.getId(), listing.getSellerId(), listing.getCardVariantId(),
                 listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
-                listing.isReservable() && !listingRepository.unavailable(listing.getId()), item.getCreatedAt()
+                listing.isReservable() && visible, item.getCreatedAt(),listing.getStatus(),
+                listing.getModerationStatus(),listing.getEffectiveStatus(),cards.get(listing.getCardVariantId())
         );
     }
 }

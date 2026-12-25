@@ -83,8 +83,12 @@ public class ListingService {
             boolean freeShipping,
             boolean photoOnly,
             int page,
-            int size
+            int size, CardCondition condition
     ) {
+        if (condition!=null && (gradingCompany!=null || grade!=null || (tier!=null && !"RAW".equals(tier))))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,"미감정 상태와 감정 등급은 함께 지정할 수 없습니다.");
+        if (sort!=null && !List.of("latest","total","priceAsc","priceDesc","condition","seller").contains(sort))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,"지원하지 않는 정렬입니다.");
         validateRange(minPrice, maxPrice);
         var result = listingRepository.search(
                 ListingStatus.ACTIVE,
@@ -97,7 +101,7 @@ public class ListingService {
                 gradingCompany,
                 grade,
                 freeShipping,
-                photoOnly,
+                photoOnly,condition==null?-1:condition.ordinal(),
                 PageRequest.of(page, size)
         );
         var rows = result.getContent();
@@ -113,7 +117,9 @@ public class ListingService {
         );
     }
 
-    public ListingView.Detail detail(UUID listingId) {
+    public ListingView.Detail detail(UUID listingId) { return detail(listingId,null); }
+
+    public ListingView.Detail detail(UUID listingId, UUID viewer) {
         Listing listing = find(listingId);
         if (listing.isBlocked()
                 || (listing.getStatus()==ListingStatus.ACTIVE && listingRepository.unavailable(listing.getId()))
@@ -121,7 +127,7 @@ public class ListingService {
                 || listing.getStatus() == ListingStatus.HIDDEN) {
             throw new BusinessException(ErrorCode.LISTING_NOT_FOUND);
         }
-        return toDetail(listing);
+        return toDetail(listing,imageRepository.findAllByListingIdOrderBySortOrderAsc(listingId),viewer);
     }
 
     public ListingView.Page<ListingView.Summary> mine(UUID sellerId,
@@ -300,7 +306,9 @@ public class ListingService {
         return toDetail(listing, imageRepository.findAllByListingIdOrderBySortOrderAsc(listing.getId()));
     }
 
-    private ListingView.Detail toDetail(Listing listing, List<ListingImage> images) {
+    private ListingView.Detail toDetail(Listing listing, List<ListingImage> images) { return toDetail(listing,images,null); }
+
+    private ListingView.Detail toDetail(Listing listing,List<ListingImage> images,UUID viewer) {
         var stats = listingRepository.sellerStats(listing.getSellerId());
         return new ListingView.Detail(
                 listing.getId(), listing.getSellerId(), listing.getCardVariantId(), listing.getCardCondition(),
@@ -310,7 +318,7 @@ public class ListingService {
                 images.stream().map(this::toImage).toList(), listing.getCreatedAt(), listing.getUpdatedAt(), listing.getGrading(),
                 catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId()),
                 stats==null?null:stats.getNickname(), stats==null?null:stats.getRating(),
-                stats==null?null:stats.getReviewCount(), stats==null?null:stats.getSales(), listing.getVersion()
+                stats==null?null:stats.getReviewCount(), stats==null?null:stats.getSales(), listing.getVersion(),viewer==null?null:offers.activeForBuyer(listing.getId(),viewer)
         );
     }
 

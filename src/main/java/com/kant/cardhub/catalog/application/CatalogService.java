@@ -99,6 +99,13 @@ public class CatalogService {
     public CatalogView.Page<CatalogView.CardSummary> cards(UUID setId, GameCode gameCode, String query,
             String rarity, VersionType versionType, boolean onlyListed, Long minPrice, Long maxPrice,
             String sort, int page, int size, String packKey, CardLanguage language) {
+        return cards(setId,gameCode,query,rarity,versionType,onlyListed,minPrice,maxPrice,sort,page,size,packKey,language,null);
+    }
+
+    public CatalogView.Page<CatalogView.CardSummary> cards(UUID setId, GameCode gameCode, String query,
+            String rarity, VersionType versionType, boolean onlyListed, Long minPrice, Long maxPrice,
+            String sort, int page, int size, String packKey, CardLanguage language,
+            com.kant.cardhub.listing.domain.CardCondition condition) {
         if (setId != null && !setRepository.existsById(setId)) throw notFound("카드 세트를 찾을 수 없습니다.");
         List<UUID> scope = setId == null ? List.of() : List.of(setId);
         if (packKey != null) {
@@ -110,7 +117,7 @@ public class CatalogService {
         String searchText = query == null ? "" : query.strip();
         String rarityCode = rarity == null ? "" : rarity.strip().toUpperCase(Locale.ROOT);
         var result = catalogSearch.find(scope,gameCode,searchText,rarityCode,language,
-                language == null ? "" : CatalogPacks.sourcePrefix(language),versionType,onlyListed,minPrice,maxPrice,sort,page,size);
+                language == null ? "" : CatalogPacks.sourcePrefix(language),versionType,onlyListed,minPrice,maxPrice,sort,page,size,condition);
         var cardIds = result.rows().stream().map(CatalogSearch.Row::card).toList();
         var cards = byId(cardRepository.findAllById(cardIds), Card::getId);
         var sets = byId(setRepository.findAllById(cards.values().stream().map(Card::getCardSetId).distinct().toList()), CardSet::getId);
@@ -118,7 +125,7 @@ public class CatalogService {
         var ids = result.rows().stream().map(CatalogSearch.Row::printing).filter(Objects::nonNull).toList();
         var variants = byId(variantRepository.findAllById(ids), CardVariant::getId);
         var allAsks = ids.isEmpty() ? Map.<UUID,Map<CardLanguage,CatalogView.EditionAsk>>of()
-                : asksByEdition(cardRepository.asksForPrintings(ids));
+                : asksByEdition(cardRepository.asksForPrintings(ids,condition==null?-1:condition.ordinal()));
         var items = result.rows().stream().map(row -> {
             Card card = cards.get(row.card());
             CardSet set = sets.get(card.getCardSetId());
@@ -136,7 +143,7 @@ public class CatalogService {
                     printing!=null && printing.getRarity()!=null ? printing.getRarity() : card.getRarity(),
                     card.getDetailStatus(),image,preview,game,set.getName(),row.price(),catalogPacks.name(game,set),
                     editionAsks,row.printing(),printing==null?null:printing.getVersionType(),
-                    printing==null?null:printing.getPrintType(),source,card.getCategory(),card.getEnergyType());
+                    printing==null?null:printing.getPrintType(),source,card.getCategory(),card.getEnergyType(),row.quote());
         }).toList();
         return new CatalogView.Page<>(items,page,size,result.total(),(int)((result.total()+size-1)/size));
     }
@@ -174,10 +181,15 @@ public class CatalogService {
         if (variantIds.isEmpty()) return Map.of();
         var variants = variantRepository.findAllById(variantIds);
         var cards = byId(cardRepository.findAllById(variants.stream().map(CardVariant::getCardId).distinct().toList()), Card::getId);
+        var sets=byId(setRepository.findAllById(cards.values().stream().map(Card::getCardSetId).distinct().toList()),CardSet::getId);
         return variants.stream().collect(Collectors.toMap(CardVariant::getId, variant -> {
             Card card = cards.get(variant.getCardId());
-            String name = card.getNameKo() == null ? card.getName() : card.getNameKo();
-            return new CatalogView.VariantCard(card.getId(), name, variant.getLanguage(), variant.isSellerDeclared()?variant.getVersionType().name():variant.getVersion(), variant.getPrintType());
+            String name = card.getNameKo()!=null ? card.getNameKo() :
+                    Objects.toString(variant.getSourceName(),card.getName());
+            return new CatalogView.VariantCard(card.getId(), name, variant.getLanguage(), variant.isSellerDeclared()?variant.getVersionType().name():variant.getVersion(), variant.getPrintType(),
+                    variant.getId(),card.getCardSetId(),sets.get(card.getCardSetId()).getName(),card.getCardNumber(),
+                    Objects.toString(variant.getRarity(),card.getRarity()),variant.getVersionType(),variant.getSourceName(),
+                    variant.getImageUrl(),variant.getLanguage()==CardLanguage.EN?variant.getId():variant.getEnglishVariantId());
         }));
     }
 
@@ -502,7 +514,7 @@ public class CatalogService {
         return new CatalogView.CardSummary(
                 card.getId(), card.getCardSetId(), card.getName(), card.getCardNumber(),
                 card.getNameKo(), card.getNameEn(), card.getNameJa(), card.getRarity(),
-                card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(), null, null, null, null, List.of(), null, null, null, null, card.getCategory(), card.getEnergyType()
+                card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(), null, null, null, null, List.of(), null, null, null, null, card.getCategory(), card.getEnergyType(),null
         );
     }
 

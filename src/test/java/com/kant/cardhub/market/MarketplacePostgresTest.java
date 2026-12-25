@@ -208,7 +208,7 @@ class MarketplacePostgresTest {
         }
         listings.flush();
         for (var edition : editions) {
-            var page = listingApi.search(edition.variantId(), null, null, "total", null, null, null, false, false, 0, 20).data();
+            var page = listingApi.search(edition.variantId(), null, null, "total", null, null, null, null, false, false, 0, 20).data();
             assertThat(page.items()).singleElement().satisfies(row -> {
                 assertThat(row.cardVariantId()).isEqualTo(edition.variantId());
                 assertThat(row.price()).isEqualTo(prices.get(edition.variantId()));
@@ -251,10 +251,10 @@ class MarketplacePostgresTest {
         var played = Listing.create(seller, manga.id(), CardCondition.LIGHT_PLAYED, null, null, 5000, 0, now);
         listings.saveAllAndFlush(List.of(graded, mint, played,
                 Listing.create(seller, normal.id(), null, psa10, null, 1000, 0, now)));
-        var filtered = listingApi.search(manga.id(), null, null, "total", "PSA_10", "PSA", "10", false, false, 0, 1).data();
+        var filtered = listingApi.search(manga.id(), null, null, "total", null, "PSA_10", "PSA", "10", false, false, 0, 1).data();
         assertThat(filtered.totalElements()).isEqualTo(1);
         assertThat(filtered.items()).extracting(item -> item.id()).containsExactly(graded.getId());
-        var sorted = listingApi.search(manga.id(), null, null, "condition", "RAW", null, null, false, false, 0, 1).data();
+        var sorted = listingApi.search(manga.id(), null, null, "condition", null, "RAW", null, null, false, false, 0, 1).data();
         assertThat(sorted.totalElements()).isEqualTo(2);
         assertThat(sorted.items()).extracting(item -> item.id()).containsExactly(mint.getId());
 
@@ -420,6 +420,11 @@ class MarketplacePostgresTest {
         assertThat(trades.findById(trade).orElseThrow().getGrading().getGrade()).isEqualTo("10");
         tradeService.exclude(trade,"REFUND",Instant.now());
         assertThat(segments.get(VARIANT).stream().filter(s->"PSA".equals(s.gradingCompany())&&"10".equals(s.grade())).findFirst().orElseThrow().volume30d()).isEqualTo(1);
+        var counted=segments.get(VARIANT).stream().filter(s->"PSA".equals(s.gradingCompany())
+                && "10".equals(s.grade())).findFirst().orElseThrow();
+        assertThat(counted.excludedCount30d()).isOne();
+        assertThat(counted.volume7d()).isOne();
+        assertThat(counted.volume90d()).isOne();
         var ranking = publicMarket.rankings(GameCode.POKEMON, 0, 1);
         assertThat(ranking.hasNext()).isTrue();
         assertThat(ranking.items()).singleElement().satisfies(row -> {
@@ -506,6 +511,45 @@ class MarketplacePostgresTest {
             assertThat(row.activeLowestAsk()).isEqualTo(30000);
             assertThat(row.imageUrl()).isEqualTo(parallel.imageUrl());
         }
+    }
+
+    @Test
+    @Transactional
+    void minimumConditionAndReferenceSortUseTheirOwnPriceSources() {
+        UUID seller=user();
+        UUID game=jdbc.queryForObject("select id from card_games where code='ONE_PIECE'",UUID.class);
+        var set=catalog.createSet(seller,game,"For sorting","ASK-TEST",null);
+        var a=catalog.createCard(seller,set.id(),"First","01",null,null,null,"R");
+        var b=catalog.createCard(seller,set.id(),"Second","02",null,null,null,"R");
+        var first=catalog.createVariant(seller,a.id(),"EN","A","R","https://example.com/1.png",
+                VersionType.NORMAL,PrintType.NORMAL,true);
+        var second=catalog.createVariant(seller,b.id(),"EN","B","R","https://example.com/2.png",
+                VersionType.NORMAL,PrintType.NORMAL,true);
+        var now=Instant.now();
+        listings.saveAllAndFlush(List.of(
+                Listing.create(seller,first.id(),CardCondition.MINT,null,null,9000,0,now),
+                Listing.create(seller,first.id(),CardCondition.LIGHT_PLAYED,null,null,500,0,now),
+                Listing.create(seller,second.id(),CardCondition.NEAR_MINT,null,null,4000,0,now)));
+        jdbc.update("""
+            insert into verified_reference_prices(id,variant_id,segment,amount,currency,source_name,price_date,verified_at,verified_by)
+            values (?,?,'*',6000,'KRW','Test',current_date,now(),?),
+                   (?,?,'PSA:10:',50000,'KRW','Test',current_date,now(),?)
+            """,UUID.randomUUID(),second.id(),seller,UUID.randomUUID(),first.id(),seller);
+        var raw=prices.rawBatch(List.of(first.id(),second.id()));
+        assertThat(raw.get(first.id())).isNull();
+        assertThat(raw.get(second.id()).krwReference()).isEqualByComparingTo("6000");
+        var refs=catalog.cards(set.id(),null,null,null,null,false,null,null,"reference-desc",0,10).items();
+        assertThat(refs.getFirst().editionVariantId()).isEqualTo(second.id());
+        assertThat(refs.getFirst().referencePrice()).isEqualTo(raw.get(second.id()));
+        var asks=catalog.cards(set.id(),null,null,null,null,false,null,null,"price-desc",0,10,
+                null,null,CardCondition.NEAR_MINT).items();
+        assertThat(asks.getFirst().activeLowestAsk()).isEqualTo(9000L);
+        var items=listingApi.search(first.id(),null,null,"priceAsc",CardCondition.NEAR_MINT,"RAW",null,null,
+                false,false,0,10).data().items();
+        assertThat(items).singleElement().satisfies(item->assertThat(item.price()).isEqualTo(9000L));
+        jdbc.update("update cards set detail_status='REVIEW' where id=?",b.id());
+        assertThat(prices.rawBatch(List.of(second.id())).get(second.id())).isNull();
+        assertThat(market.priceGuide(second.id()).data().segments()).isEmpty();
     }
 
     private UUID user() {

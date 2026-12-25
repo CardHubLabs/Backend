@@ -70,7 +70,7 @@ public class ActiveUserFilter extends OncePerRequestFilter {
         String path=request.getRequestURI();
         String id="[0-9a-fA-F-]{36}";
         return switch(request.getMethod()) {
-            case "GET" -> path.matches("/api/v1/(users/me/(orders|sales|support)|shipping/carriers|orders/"+id+
+            case "GET" -> path.matches("/api/v1/(users/me(/(orders|sales|support|settlements))?|shipping/carriers|orders/"+id+
                     "(/(payment|refund|shipment))?|support/"+id+"(/evidence/"+id+")?)");
             case "POST" -> path.matches("/api/v1/(orders/"+id+
                     "/(cancel|seller-cancel|confirm|shipment|auto-confirm/hold|return|refund-request)|support(/"+id+

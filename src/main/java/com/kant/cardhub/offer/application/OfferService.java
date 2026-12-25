@@ -41,6 +41,7 @@ public class OfferService {
     private final OfferActionRepository actionRepository;
     private final ListingRepository listingRepository;
     private final Clock clock;
+    private final com.kant.cardhub.catalog.application.CatalogService catalog;
     private final List<OfferEventPort> eventPorts;
     private final ActiveUserLock activeUserLock;
 
@@ -50,12 +51,13 @@ public class OfferService {
             ListingRepository listingRepository,
             Clock clock,
             List<OfferEventPort> eventPorts,
-            ActiveUserLock activeUserLock
+            ActiveUserLock activeUserLock,com.kant.cardhub.catalog.application.CatalogService catalog
     ) {
         this.offerRepository = offerRepository;
         this.actionRepository = actionRepository;
         this.listingRepository = listingRepository;
         this.clock = clock;
+        this.catalog=catalog;
         this.eventPorts = List.copyOf(eventPorts);
         this.activeUserLock = activeUserLock;
     }
@@ -166,12 +168,26 @@ public class OfferService {
     }
 
     public OfferView.Page<OfferView.Detail> mine(UUID userId, OfferRole role, int page, int size) {
-        var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return mine(userId,role,page,size,null);
+    }
+
+    public OfferView.Detail activeForBuyer(UUID listingId,UUID buyerId) {
+        if (buyerId==null) return null;
+        return offerRepository.findFirstByListingIdAndBuyerIdAndStatusInAndExpiresAtAfterOrderByCreatedAtDesc(
+                listingId,buyerId,ACTIVE_FOR_BUYER,clock.instant()).map(OfferService::toDetail).orElse(null);
+    }
+
+    public OfferView.Page<OfferView.Detail> mine(UUID userId, OfferRole role,int page,int size,OfferStatus status) {
+        var pageable = PageRequest.of(page,size,Sort.by(Sort.Direction.DESC,"createdAt","id"));
         var result = role == OfferRole.SELLER
-                ? offerRepository.findAllBySellerId(userId, pageable)
-                : offerRepository.findAllByBuyerId(userId, pageable);
+                ? (status==null?offerRepository.findAllBySellerId(userId,pageable):offerRepository.findAllBySellerIdAndStatus(userId,status,pageable))
+                : (status==null?offerRepository.findAllByBuyerId(userId,pageable):offerRepository.findAllByBuyerIdAndStatus(userId,status,pageable));
+        var variants=new java.util.HashMap<UUID,UUID>();
+        listingRepository.findAllById(result.getContent().stream().map(Offer::getListingId).distinct().toList())
+                .forEach(l->variants.put(l.getId(),l.getCardVariantId()));
+        var cards=catalog.cardsForVariants(variants.values());
         return new OfferView.Page<>(
-                result.getContent().stream().map(OfferService::toDetail).toList(),
+                result.getContent().stream().map(o->toDetail(o,cards.get(variants.get(o.getListingId())))).toList(),
                 result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()
         );
     }
@@ -290,13 +306,15 @@ public class OfferService {
         }
     }
 
-    private static OfferView.Detail toDetail(Offer offer) {
+    private static OfferView.Detail toDetail(Offer offer) { return toDetail(offer,null); }
+
+    private static OfferView.Detail toDetail(Offer offer,com.kant.cardhub.catalog.application.CatalogView.VariantCard card) {
         Long acceptedPrice = offer.getStatus() == OfferStatus.ACCEPTED || offer.getStatus() == OfferStatus.CONSUMED
                 ? offer.acceptedPrice() : null;
         return new OfferView.Detail(
                 offer.getId(), offer.getListingId(), offer.getBuyerId(), offer.getSellerId(),
                 offer.getOfferedPrice(), offer.getCounterPrice(), acceptedPrice, offer.getStatus(),
-                offer.getExpiresAt(), offer.getCreatedAt(), offer.getUpdatedAt()
+                offer.getExpiresAt(), offer.getCreatedAt(), offer.getUpdatedAt(),card
         );
     }
 }

@@ -76,7 +76,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
         @SuppressWarnings("unchecked")
         List<Object[]> rows = entityManager.createNativeQuery("""
                         select l.id, l.seller_id, l.card_variant_id,
-                               c.name, l.price, l.shipping_fee, l.status,
+                               left(coalesce(c.name_ko,cv.source_name,c.name),200), l.price, l.shipping_fee, l.status,
                                l.card_condition,
                                (select li.storage_key
                                   from listing_images li
@@ -88,7 +88,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                           from listings l
                           join card_variants cv on cv.id = l.card_variant_id
                           join cards c on c.id = cv.card_id
-                         where l.id in (:listingIds) and l.id in (select id from available_listings)
+                         where l.id in (:listingIds)
                          order by l.id
                          for update of l
                         """)
@@ -101,7 +101,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
             String status = String.valueOf(row[6]);
             String moderationStatus = String.valueOf(row[9]);
             if (!"ACTIVE".equals(status) || !"CLEAR".equals(moderationStatus)) {
-                throw new IllegalStateException("Listing " + id + " is not available");
+                throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
             }
             byId.put(id, new ListingSnapshot(
                     id,
@@ -117,6 +117,13 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
             ));
         }
         if (byId.size() != listingIds.size()) {
+            throw new BusinessException(ErrorCode.LISTING_NOT_FOUND);
+        }
+        // Re-read eligibility once the listing locks are held, including after waiting on a concurrent checkout.
+        Number eligible = (Number) entityManager.createNativeQuery(
+                        "select count(*) from available_listings where id in (:listingIds)")
+                .setParameter("listingIds", listingIds).getSingleResult();
+        if (eligible.intValue()!=listingIds.size()) {
             throw new BusinessException(ErrorCode.SELLER_NOT_READY);
         }
         List<ListingSnapshot> ordered = new ArrayList<>(listingIds.size());

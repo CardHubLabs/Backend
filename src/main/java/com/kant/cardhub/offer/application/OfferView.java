@@ -22,7 +22,7 @@ public final class OfferView {
             OfferStatus status,
             Instant expiresAt,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt, com.kant.cardhub.catalog.application.CatalogView.VariantCard card
     ) {}
 
     public record Action(UUID actorId, OfferActionType type, Long price, Instant createdAt) {}

@@ -1,6 +1,8 @@
 package com.kant.cardhub.admin.api;
 
 import com.kant.cardhub.admin.application.AdminService;
+import com.kant.cardhub.catalog.application.CatalogService;
+import com.kant.cardhub.catalog.application.CatalogView;
 import com.kant.cardhub.common.api.ApiResponse;
 import com.kant.cardhub.common.security.CurrentUserId;
 import com.kant.cardhub.listing.domain.Listing;
@@ -46,7 +48,10 @@ public class AdminController {
 
     private final AdminService adminService;
 
-    public AdminController(AdminService adminService) {
+    private final CatalogService catalog;
+
+    public AdminController(AdminService adminService, CatalogService catalog) {
+        this.catalog = catalog;
         this.adminService = adminService;
     }
 
@@ -263,7 +268,9 @@ public class AdminController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return ApiResponse.success(PagePayload.from(adminService.trades(page, size), TradeResponse::from));
+        var trades=adminService.trades(page,size);
+        var cards=catalog.cardsForVariants(trades.getContent().stream().map(Trade::getCardVariantId).distinct().toList());
+        return ApiResponse.success(PagePayload.from(trades,trade->TradeResponse.from(trade,cards.get(trade.getCardVariantId()))));
     }
 
     public record UserResponse(
@@ -403,12 +410,13 @@ public class AdminController {
             UUID cardVariantId,
             long price,
             Instant occurredAt,
-            boolean excluded
+            boolean excluded,
+            CatalogView.VariantCard card
     ) {
-        static TradeResponse from(Trade trade) {
+        static TradeResponse from(Trade trade, CatalogView.VariantCard card) {
             return new TradeResponse(
                     trade.getId(), trade.getOrderId(), trade.getOrderItemId(), trade.getListingId(),
-                    trade.getCardVariantId(), trade.getPrice(), trade.getOccurredAt(), trade.isExcluded()
+                    trade.getCardVariantId(), trade.getPrice(), trade.getOccurredAt(), trade.isExcluded(), card
             );
         }
     }

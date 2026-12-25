@@ -19,11 +19,17 @@ import java.util.UUID;
 
 public interface ListingRepository extends JpaRepository<Listing, UUID> {
 
+    @Query("select l.sellerId from Listing l where l.id=:id")
+    Optional<UUID> sellerOf(UUID id);
+
     @Query("select u.shopPaused from User u where u.id=:seller")
     boolean paused(UUID seller);
 
     @Query(value="select not exists(select 1 from available_listings where id=:id)",nativeQuery=true)
     boolean unavailable(UUID id);
+
+    @Query(value="select id from listings where id in (:ids) and id not in (select id from available_listings)",nativeQuery=true)
+    java.util.Set<UUID> unavailableIds(java.util.Collection<UUID> ids);
 
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically=true)
     @Query(value="""
@@ -77,6 +83,9 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
               and (:grade is null or l.grading.grade = :grade)
               and (:freeShipping = false or l.shippingFee = 0)
               and (:photoOnly = false or exists (select i.id from ListingImage i where i.listingId = l.id))
+              and (:conditionRank<0 or case cast(l.cardCondition as String)
+                  when 'MINT' then 0 when 'NEAR_MINT' then 1 when 'LIGHT_PLAYED' then 2
+                  when 'MODERATELY_PLAYED' then 3 when 'HEAVILY_PLAYED' then 4 else 5 end <= :conditionRank)
               and (:tier is null or :tier = case
                   when l.grading.company is null then 'RAW'
                   when l.grading.company = 'PSA' and l.grading.grade = '10' then 'PSA_10'
@@ -121,6 +130,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
             @Param("grade") String grade,
             @Param("freeShipping") boolean freeShipping,
             @Param("photoOnly") boolean photoOnly,
+            @Param("conditionRank") int conditionRank,
             Pageable pageable
     );
 

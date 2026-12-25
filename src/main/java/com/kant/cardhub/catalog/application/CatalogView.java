@@ -40,7 +40,8 @@ public final class CatalogView {
             Long activeLowestAsk,
             String setNameKo,
             List<EditionAsk> activeAsks,
-            UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName, String category, String energyType
+            UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName, String category, String energyType,
+            com.kant.cardhub.market.reference.ReferencePriceStore.Quote referencePrice
     ) {}
     public record Variant(
             UUID id,
@@ -74,6 +75,8 @@ public final class CatalogView {
             String setName,
             String setNameKo, String category, String energyType
     ) {}
-    public record VariantCard(UUID id, String name, CardLanguage language, String version, PrintType printType) {}
+    public record VariantCard(UUID id, String name, CardLanguage language, String version, PrintType printType,
+            UUID variantId,UUID setId,String setName,String cardNumber,String rarity,VersionType versionType,
+            String sourceName,String imageUrl,UUID englishVariantId) {}
     public record Page<T>(List<T> items, int page, int size, long totalElements, int totalPages) {}
 }

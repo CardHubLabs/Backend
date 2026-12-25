@@ -17,6 +17,14 @@ public class JpaListingPriceReader implements ListingPriceReader {
     }
 
     @Override
+    public String cardName(UUID variant) {
+        return (String)entityManager.createNativeQuery("""
+                select coalesce(c.name_ko,v.source_name,c.name) from cards c
+                join card_variants v on v.card_id=c.id where v.id=:id
+                """).setParameter("id",variant).getResultStream().findFirst().orElse(null);
+    }
+
+    @Override
     public OptionalLong currentActivePrice(UUID listingId) {
         Object value = entityManager.createNativeQuery("""
                         SELECT price
