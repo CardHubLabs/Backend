@@ -73,6 +73,7 @@ public class CaseController {
 
     record Ticket(UUID id, UUID owner, UUID seller, UUID order, boolean open, boolean admin) {}
     public record ThreadView(UUID id, String body, String category, String status, UUID orderId,String orderNo,
+                             UUID requesterId, UUID listingId,java.time.Instant createdAt,java.time.Instant lastMessageAt,String lastAuthorRole,
                              List<Map<String,Object>> messages, List<Map<String,Object>> evidence,
                              List<Map<String,Object>> returns) {}
     public record ReturnRequest(@NotNull UUID ticketId, @NotBlank @Size(max=500) String reason) {}
@@ -102,17 +103,23 @@ public class CaseController {
     public ApiResponse<ThreadView> thread(@CurrentUserId UUID actor,@PathVariable UUID id) {
         var t=ticket(actor,id,false);
         var info=db.queryForMap("""
-            select s.body,s.category,s.status,o.order_no from support_tickets s
+            select s.*,o.order_no from support_activity s
             left join orders o on o.id=s.order_id where s.id=?
             """,id);
         return ApiResponse.success(new ThreadView(id,(String)info.get("body"),(String)info.get("category"),
             (String)info.get("status"),t.order(),(String)info.get("order_no"),
+            t.owner(),(UUID)info.get("listing_id"),((java.sql.Timestamp)info.get("created_at")).toInstant(),
+            ((java.sql.Timestamp)info.get("last_message_at")).toInstant(),(String)info.get("last_author_role"),
             db.queryForList("""
                 select id,actor_id,body,created_at,
                     case when actor_id=? then 'REQUESTER' when actor_id=? then 'SELLER' else 'ADMIN' end as actor_role
                 from support_replies where ticket_id=? order by created_at,id
                 """,t.owner(),t.seller(),id),
-            db.queryForList("select id,owner_id,content_type,created_at from support_evidence where ticket_id=? order by created_at,id",id),
+            db.queryForList("""
+                select id,owner_id,content_type,created_at,
+                    case when owner_id=? then 'REQUESTER' when owner_id=? then 'SELLER' else 'ADMIN' end as owner_role
+                from support_evidence where ticket_id=? order by created_at,id
+                """,t.owner(),t.seller(),id),
             db.queryForList("select * from order_returns where ticket_id=?",id)));
     }
 

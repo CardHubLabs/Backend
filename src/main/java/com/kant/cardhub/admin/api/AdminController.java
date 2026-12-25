@@ -152,9 +152,9 @@ public class AdminController {
     public ApiResponse<Void> markShipmentDelivered(
             @CurrentUserId UUID adminId,
             @PathVariable UUID orderId,
-            @RequestBody(required = false) DeliveredRequest request
+            @Valid @RequestBody DeliveredRequest request
     ) {
-        adminService.markShipmentDelivered(adminId, orderId, request == null ? null : request.deliveredAt());
+        adminService.markShipmentDelivered(adminId, orderId, request.deliveredAt(),request.evidenceRef());
         return ApiResponse.empty();
     }
 
@@ -389,7 +389,7 @@ public class AdminController {
     public record RefundApprovalResponse(RefundStatus status) {
     }
 
-    public record DeliveredRequest(Instant deliveredAt) {
+    public record DeliveredRequest(Instant deliveredAt, @NotBlank @Size(max=120) String evidenceRef) {
     }
 
     public record ExcludeTradeRequest(@NotBlank @Size(max = 100) String reason) {

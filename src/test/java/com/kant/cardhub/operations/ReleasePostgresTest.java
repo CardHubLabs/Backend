@@ -279,6 +279,40 @@ class ReleasePostgresTest {
         assertThat(requests.cancelSale(seller,order.getId(),"재요청").getAttempt()).isEqualTo(2);
     }
 
+    @Autowired com.kant.cardhub.admin.application.AdminService adminService;
+    @Autowired WorkQueueController workQueue;
+
+    @Test
+    void suspensionFreezesPayoutUntilBothReviewsComplete() {
+        var order=draft(null);
+        UUID payout=confirm(order);
+        adminService.suspendUser(admin,seller);
+        assertThat(state("select status from settlements where id=?",payout)).isEqualTo("HELD");
+        adminService.activateUser(admin,seller);
+        assertThatThrownBy(()->settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"해제"))
+                .isInstanceOf(BusinessException.class);
+        workQueue.resolve(admin,order.getId(),new OperationsController.Reason("확인 완료"));
+        settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"이상 없음");
+        assertThat(state("select status from settlements where id=?",payout)).isEqualTo("SCHEDULED");
+    }
+
+    @Test
+    void suspendedSellerCanShipAndDeliveryDelayIsNotifiedOnce() {
+        var order=draft(null);
+        pay(order);
+        adminService.suspendUser(admin,seller);
+        shipping.register(seller,order.getId(),"kr.cjlogistics","1"+System.nanoTime());
+        db.update("update shipments set created_at=now()-interval '11 days' where order_id=?",order.getId());
+        var worker=new MarketplaceWorker(db,notifications,accounts);
+        worker.notifyDeliveryDelay();
+        worker.notifyDeliveryDelay();
+        assertThat(workQueue.queue(WorkQueueController.Kind.DELIVERY_DELAY,0).data().counts().get("DELIVERY_DELAY")).isPositive();
+        assertThat(db.queryForObject("select count(*) from notifications where reference_id=? and user_id=? and type='DELIVERY_DELAY'",
+                Long.class,order.getId(),admin)).isOne();
+        adminService.markShipmentDelivered(admin,order.getId(),null,"proof-1");
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("DELIVERED");
+    }
+
     private Order draft(UUID offer) {
         return orders.createSingle(buyer,listing,offer,"Seoul test address");
     }

@@ -26,7 +26,9 @@ public class OperationsSearch {
             case USER -> "select id,status,nickname,null::uuid,created_at from users";
             case ORDER -> "select id,status,order_no,id,created_at from orders";
             case LISTING -> """
-                select l.id,l.status,concat(c.name,' ',c.name_ko,' ',c.card_number,' ',v.language),null::uuid,l.created_at
+                select l.id,l.status,concat(c.name,' ',c.name_ko,' ',c.card_number,' ',v.language),
+                    (select o.id from order_items i join orders o on o.id=i.order_id
+                     where i.listing_id=l.id and o.status not in ('REFUNDED','CANCELLED') order by o.created_at desc limit 1),l.created_at
                 from listings l join card_variants v on v.id=l.card_variant_id join cards c on c.id=v.card_id
                 """;
             case PAYMENT,REFUND,SETTLEMENT -> {

@@ -58,6 +58,8 @@ public class AdminService {
     private final ShipmentAutoConfirmationService shipmentAutoConfirmationService;
     private final ShipmentTrackingService shipmentTrackingService;
     private final Clock clock;
+    private final com.kant.cardhub.operations.SettlementService settlements;
+    private final com.kant.cardhub.notification.application.NotificationService notifications;
     private final com.kant.cardhub.operations.MarketAudit records;
 
     public AdminService(
@@ -76,7 +78,8 @@ public class AdminService {
             ShipmentAutoConfirmationService shipmentAutoConfirmationService,
             ShipmentTrackingService shipmentTrackingService,
             com.kant.cardhub.operations.MarketAudit records,
-            Clock clock
+            com.kant.cardhub.operations.SettlementService settlements,
+            com.kant.cardhub.notification.application.NotificationService notifications, Clock clock
     ) {
         this.userRepository = userRepository;
         this.listingRepository = listingRepository;
@@ -94,6 +97,8 @@ public class AdminService {
         this.shipmentTrackingService = shipmentTrackingService;
         this.records = records;
         this.clock = clock;
+        this.settlements=settlements;
+        this.notifications=notifications;
     }
 
     @Transactional
@@ -101,9 +106,7 @@ public class AdminService {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
         requireMutableUser(adminId, user);
-        if (userRepository.hasActiveTransactions(userId)) {
-            throw new BusinessException(ErrorCode.ACTIVE_TRANSACTION_EXISTS);
-        }
+        settlements.reviewRisk(adminId,userId,null);
         marketplaceLifecycle.suspend(userId, Instant.now(clock));
         user.suspend();
         log(adminId, "USER_SUSPEND", userId);
@@ -127,7 +130,11 @@ public class AdminService {
     public void blockListing(UUID adminId, UUID listingId, String reason) {
         Listing listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
+        if (listing.getStatus()==com.kant.cardhub.listing.domain.ListingStatus.SOLD) {
+            settlements.reviewRisk(adminId,listing.getSellerId(),listingId);
+        }
         listing.block(adminId, reason, Instant.now(clock));
+        moderationNotice(listing,"매물이 차단됐습니다.",reason);
         cartItemRepository.deleteAllByListingId(listingId);
         records.record(adminId, "LISTING_BLOCK", listingId, reason);
         int expiredOffers = offerService.expireForBlockedListing(listingId, adminId);
@@ -142,7 +149,14 @@ public class AdminService {
         Listing listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
         listing.unblock(Instant.now(clock));
+        moderationNotice(listing,"매물 차단이 해제됐습니다.","내 매물에서 상태를 확인해 주세요.");
         log(adminId, "LISTING_UNBLOCK", listingId);
+    }
+
+    private void moderationNotice(Listing listing,String title,String message) {
+        notifications.send(new com.kant.cardhub.notification.application.NotificationCommand(
+                listing.getSellerId(),com.kant.cardhub.notification.domain.NotificationType.LISTING_MODERATION,
+                title,message,"LISTING",listing.getId(),"moderation:"+UUID.randomUUID()));
     }
 
     public RefundStatus approveRefund(UUID adminId, UUID refundId) {
@@ -175,10 +189,13 @@ public class AdminService {
     }
 
     @Transactional
-    public void markShipmentDelivered(UUID adminId, UUID orderId, Instant deliveredAt) {
+    public void markShipmentDelivered(UUID adminId, UUID orderId, Instant deliveredAt,String evidence) {
         requireIndependentReviewer(adminId,orderId);
+        var current=orderRepository.findByIdForUpdate(orderId).orElseThrow();
+        if (current.getStatus()!=com.kant.cardhub.order.domain.OrderStatus.SHIPPED || current.isDisputeOpen())
+            throw new BusinessException(ErrorCode.ORDER_INVALID_STATE);
         shipmentTrackingService.markDeliveredBySystem(orderId, deliveredAt);
-        log(adminId, "SHIPMENT_MANUAL_DELIVERED", orderId);
+        records.record(adminId,"SHIPMENT_MANUAL_DELIVERED",orderId,evidence);
     }
 
     @Transactional

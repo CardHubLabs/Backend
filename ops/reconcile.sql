@@ -60,6 +60,11 @@ WITH issues(kind, target_id) AS (
     UNION ALL
     SELECT 'RETURN_DISPUTED',ticket_id FROM order_returns WHERE status='DISPUTED'
     UNION ALL
+    SELECT 'SHIPPED_TOO_LONG',order_id FROM delayed_shipments
+    UNION ALL
+    SELECT 'RISK_REVIEW',r.order_id FROM order_risk_reviews r JOIN orders o ON o.id=r.order_id
+      WHERE r.resolved_at IS NULL AND o.status NOT IN ('CANCELLED','REFUNDED')
+    UNION ALL
     SELECT 'SHIPPING_OVERDUE',id FROM orders WHERE status='PAID' AND ship_by<now()
     UNION ALL
     SELECT 'DISPUTE_MISMATCH', o.id FROM orders o

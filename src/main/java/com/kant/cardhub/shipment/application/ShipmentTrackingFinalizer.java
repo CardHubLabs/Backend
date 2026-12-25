@@ -6,6 +6,9 @@ import com.kant.cardhub.order.infrastructure.OrderRepository;
 import com.kant.cardhub.shipment.application.port.ShipmentTrackingPort;
 import com.kant.cardhub.shipment.domain.Shipment;
 import com.kant.cardhub.shipment.domain.ShipmentEvent;
+import com.kant.cardhub.notification.application.NotificationCommand;
+import com.kant.cardhub.notification.application.NotificationService;
+import com.kant.cardhub.notification.domain.NotificationType;
 import com.kant.cardhub.shipment.domain.ShipmentStatus;
 import com.kant.cardhub.shipment.infrastructure.ShipmentEventRepository;
 import com.kant.cardhub.shipment.infrastructure.ShipmentRepository;
@@ -24,17 +27,19 @@ public class ShipmentTrackingFinalizer {
     private final ShipmentEventRepository eventRepository;
     private final OrderRepository orderRepository;
     private final Clock clock;
+    private final NotificationService notifications;
 
     public ShipmentTrackingFinalizer(
             ShipmentRepository shipmentRepository,
             ShipmentEventRepository eventRepository,
             OrderRepository orderRepository,
-            Clock clock
+            Clock clock, NotificationService notifications
     ) {
         this.shipmentRepository = shipmentRepository;
         this.eventRepository = eventRepository;
         this.orderRepository = orderRepository;
         this.clock = clock;
+        this.notifications=notifications;
     }
 
     @Transactional
@@ -67,6 +72,9 @@ public class ShipmentTrackingFinalizer {
         if (changed && shipment.getStatus() == ShipmentStatus.DELIVERED
                 && order != null && order.getStatus() == OrderStatus.SHIPPED) {
             order.markDelivered(shipment.getDeliveredAt());
+            notifications.send(new NotificationCommand(order.getBuyerId(),NotificationType.DELIVERED,
+                    "배송이 완료됐습니다.","받은 카드를 확인하고 구매확정해 주세요.",
+                    "ORDER",order.getId(),"delivered:"+order.getId()));
         }
     }
 

@@ -38,7 +38,10 @@ public class SupportService {
 
     @Transactional
     public UUID create(UUID user, Request req) {
-        users.requireActive(user);
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from users where id=? and status='SUSPENDED')
+            """,Boolean.class,user)) || req.category()==Category.USER || req.category()==Category.LISTING)
+            users.requireActive(user);
         boolean dispute = switch (req.category()) {
             case USER, LISTING, OTHER -> false;
             default -> true;
@@ -71,9 +74,9 @@ public class SupportService {
 
     public List<Map<String,Object>> list(UUID owner, int page) {
         return db.queryForList("""
-            select t.*,(select body from support_replies r where r.ticket_id=t.id order by created_at desc,id desc limit 1) reply
-            from support_tickets t left join orders o on o.id=t.order_id
-            where (?::uuid is null or t.user_id=? or o.seller_id=?) order by t.status,t.created_at desc,t.id limit 50 offset ?
+            select t.* from support_activity t left join orders o on o.id=t.order_id
+            where (?::uuid is null or t.user_id=? or o.seller_id=?)
+            order by t.status,(last_author_role='ADMIN'),last_message_at desc,t.id limit 50 offset ?
             """,owner,owner,owner,MarketAudit.offset(page));
     }
 

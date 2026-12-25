@@ -20,17 +20,20 @@ public class ReviewApplicationService {
     private final ReviewRepository reviewRepository;
     private final OrderRepository orderRepository;
     private final Clock clock;
+    private final com.kant.cardhub.notification.application.NotificationService notifications;
     private final ActiveUserLock activeUserLock;
 
     public ReviewApplicationService(
             ReviewRepository reviewRepository,
             OrderRepository orderRepository,
             Clock clock,
-            ActiveUserLock activeUserLock
+            ActiveUserLock activeUserLock,
+            com.kant.cardhub.notification.application.NotificationService notifications
     ) {
         this.reviewRepository = reviewRepository;
         this.orderRepository = orderRepository;
         this.clock = clock;
+        this.notifications=notifications;
         this.activeUserLock = activeUserLock;
     }
 
@@ -46,6 +49,9 @@ public class ReviewApplicationService {
         if (reviewRepository.existsByOrderId(orderId)) {
             throw new IllegalStateException("A review already exists for this order");
         }
+        notifications.send(new com.kant.cardhub.notification.application.NotificationCommand(
+                order.getSellerId(),com.kant.cardhub.notification.domain.NotificationType.REVIEW_RECEIVED,
+                "새 후기가 도착했습니다.","판매한 카드의 후기를 확인해 주세요.","ORDER",orderId,"review:"+orderId));
         return reviewRepository.save(Review.create(
                 orderId, buyerId, order.getSellerId(), rating, tags, content, clock.instant()));
     }

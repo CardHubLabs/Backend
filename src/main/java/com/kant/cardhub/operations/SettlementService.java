@@ -42,7 +42,10 @@ public class SettlementService {
         long net = order.getTotalAmount()-fee;
         UUID id = UUID.randomUUID();
         boolean reviewed=Boolean.TRUE.equals(db.queryForObject(
-                "select exists(select 1 from support_tickets where order_id=? and dispute)",Boolean.class,order.getId()));
+                """
+                select exists(select 1 from support_tickets where order_id=? and dispute)
+                    or exists(select 1 from order_risk_reviews where order_id=? and resolved_at is null)
+                """,Boolean.class,order.getId(),order.getId()));
         String state = seller.ready() && !reviewed ? "SCHEDULED" : "HELD";
         db.update("""
             insert into settlements(id,order_id,seller_id,account_id,goods,shipping,fee,amount,status,created_at,updated_at)
@@ -85,6 +88,11 @@ public class SettlementService {
         }
         if (action == Action.CLAIM || action == Action.RELEASE || action == Action.PAY) {
             audit.requireClear(orderId);
+            if (Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from order_risk_reviews where order_id=? and resolved_at is null)
+                    or exists(select 1 from order_items i join listings l on i.listing_id=l.id
+                              where i.order_id=? and l.moderation_status='BLOCKED')
+                """,Boolean.class,orderId,orderId))) throw conflict();
             if ("toss".equals(payments.provider())) requireSynced(orderId);
             if (Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from provider_differences where order_id=?)",
                     Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"PG 거래 내역과 일치하지 않아 정산할 수 없습니다.");
@@ -131,7 +139,25 @@ public class SettlementService {
         }
         history(id,actor,action.name(),s.amount(),ref,reason);
         audit.record(actor,"SETTLEMENT_"+action,id,reason==null?ref:reason);
-        notice(s);
+        if (action!=Action.CLAIM) notice(s);
+    }
+
+    /** Keep the order lock before the settlement lock, including while a bank transfer is outstanding. */
+    public void reviewRisk(UUID actor,UUID seller,UUID listing) {
+        var affected=db.queryForList("""
+            select o.id from orders o where o.seller_id=? and o.status not in ('REFUNDED','CANCELLED')
+            and (?::uuid is null or exists(select 1 from order_items i where i.order_id=o.id and i.listing_id=?))
+            order by o.id for update
+            """,UUID.class,seller,listing,listing);
+        String cause=listing==null?"SELLER_SUSPENDED":"LISTING_BLOCKED";
+        for (var id:affected) {
+            db.update("""
+                insert into order_risk_reviews(order_id,cause,requested_by) values(?,?,?)
+                on conflict(order_id) do update set cause=excluded.cause,requested_by=excluded.requested_by,
+                  opened_at=now(),reviewed_by=null,resolved_at=null,decision=null
+                """,id,cause,actor);
+            freeze(id,cause);
+        }
     }
 
     private void recordPayment(UUID id,String reference) {

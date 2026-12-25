@@ -23,6 +23,23 @@ public class MarketplaceWorker {
 
     @Scheduled(fixedDelayString="PT15M")
     @Transactional
+    public void notifyDeliveryDelay() {
+        var overdue=db.queryForList("""
+            update shipments set delay_notified_at=now() where order_id in (
+                select s.order_id from shipments s join delayed_shipments d on d.order_id=s.order_id
+                where s.delay_notified_at is null order by s.created_at limit 100 for update of s skip locked
+            ) returning order_id
+            """,UUID.class);
+        if (overdue.isEmpty()) return;
+        var admins=db.queryForList("select id from users where role='ADMIN' and status='ACTIVE'",UUID.class);
+        for (UUID id:overdue) for (UUID actor:admins)
+            notifications.send(new NotificationCommand(actor, NotificationType.DELIVERY_DELAY,
+                    "발송 후 10일이 지났습니다.","배송 조회와 증빙 확인이 필요합니다.",
+                    "ORDER",id,"delivery-delay:"+id+":"+actor));
+    }
+
+    @Scheduled(fixedDelayString="PT15M")
+    @Transactional
     public void notifyOverdue() {
         var rows = db.queryForList("""
             select id,seller_id,buyer_id from orders o where o.status='PAID' and ship_by<current_timestamp

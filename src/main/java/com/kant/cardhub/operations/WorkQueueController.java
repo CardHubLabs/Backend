@@ -1,0 +1,68 @@
+package com.kant.cardhub.operations;
+
+import com.kant.cardhub.common.api.ApiResponse;
+import com.kant.cardhub.common.security.CurrentUserId;
+import jakarta.validation.Valid;
+import java.util.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/admin")
+@RequiredArgsConstructor
+public class WorkQueueController {
+    private final JdbcTemplate db;
+    private final MarketAudit audit;
+
+    public enum Kind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING }
+    public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page) {}
+
+    private static final String WORK = """
+        select 'UNSHIPPED' as kind,id,id as order_id,ship_by as since from orders
+            where status='PAID' and ship_by<now() and not dispute_open
+        union all select 'DELIVERY_DELAY',order_id,order_id,shipped_at from delayed_shipments
+        union all select 'PAYMENT',p.id,p.order_id,p.created_at from payments p
+            where p.status in ('UNKNOWN','CONFIRMING') and (p.manual_review_required or p.created_at<now()-interval '4 hours')
+        union all select 'PAYMENT',o.id,o.id,o.reservation_expires_at from orders o
+            where o.status='PAYMENT_PENDING' and o.reservation_expires_at<now()
+              and not exists(select 1 from payments p where p.order_id=o.id)
+        union all select 'REFUND',r.id,r.order_id,r.requested_at from refunds r
+            where r.status='REQUESTED' or (r.status in ('UNKNOWN','PROCESSING') and
+            (r.manual_review_required or r.updated_at<now()-interval '10 minutes'))
+        union all select 'SUPPORT',id,order_id,last_message_at from support_activity
+            where status='OPEN' and last_author_role<>'ADMIN'
+        union all select 'RISK',r.order_id,r.order_id,r.opened_at from order_risk_reviews r
+            join orders o on o.id=r.order_id where resolved_at is null and o.status not in ('REFUNDED','CANCELLED')
+        union all select 'FREIGHT',id,null,created_at from listings where shipping_fee>50000 and status<>'DELETED'
+        union all select 'PRINTING',id,null,updated_at from cards where detail_status='REVIEW'
+        """;
+
+    @GetMapping("/work-queue")
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public ApiResponse<Queue> queue(@RequestParam(required=false) Kind kind,@RequestParam(defaultValue="0") int page) {
+        Map<String,Long> counts=new LinkedHashMap<>();
+        for (var key:Kind.values()) counts.put(key.name(),0L);
+        db.query("select kind,count(*) from ("+WORK+") w group by kind",rs->{
+            counts.put(rs.getString(1),rs.getLong(2));
+        });
+        var rows=db.queryForList("select * from ("+WORK+") w where (?::text is null or kind=?) order by since,kind,id limit 50 offset ?",
+                kind==null?null:kind.name(),kind==null?null:kind.name(),MarketAudit.offset(page));
+        return ApiResponse.success(new Queue(counts,rows,page));
+    }
+
+    @PostMapping("/orders/{id}/risk-review")
+    @Transactional
+    public ApiResponse<Void> resolve(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                     @Valid @RequestBody OperationsController.Reason decision) {
+        MarketAudit.changed(db.update("""
+            update order_risk_reviews r set resolved_at=now(),reviewed_by=?,decision=? from orders o
+            where r.order_id=? and o.id=r.order_id and r.resolved_at is null
+              and ? not in (o.buyer_id,o.seller_id) and not o.dispute_open
+            """,actor,decision.reason(),id,actor));
+        audit.record(actor,"ORDER_RISK_REVIEW",id,decision.reason());
+        return ApiResponse.empty();
+    }
+}

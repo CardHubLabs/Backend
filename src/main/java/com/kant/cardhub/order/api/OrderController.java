@@ -41,6 +41,7 @@ public class OrderController {
 
     private final OrderApplicationService orderService;
     private final OrderCaseRead cases;
+    private final com.kant.cardhub.shipment.infrastructure.ShipmentRepository shipments;
     private final com.kant.cardhub.order.infrastructure.OrderRepository orders;
     private final OrderDeliveryProjectionPort deliveries;
     private final com.kant.cardhub.storage.application.ObjectStoragePort storage;
@@ -51,7 +52,9 @@ public class OrderController {
     public OrderController(OrderApplicationService orderService, OrderConfirmationService confirmationService,
                            com.kant.cardhub.review.infrastructure.ReviewRepository reviews,OrderCaseRead cases,
                            com.kant.cardhub.order.infrastructure.OrderRepository orders,OrderDeliveryProjectionPort deliveries,
-                           com.kant.cardhub.storage.application.ObjectStoragePort storage) {
+                           com.kant.cardhub.storage.application.ObjectStoragePort storage,
+                           com.kant.cardhub.shipment.infrastructure.ShipmentRepository shipments) {
+        this.shipments=shipments;
         this.cases=cases;
         this.orders=orders;
         this.deliveries=deliveries;
@@ -133,7 +136,7 @@ public class OrderController {
     }
 
     public record AdminPhoto(UUID listingId,String url) {}
-    public record AdminOrder(OrderResponse order,List<AdminPhoto> photos) {}
+    public record AdminOrder(OrderResponse order,List<AdminPhoto> photos,String carrierCode,String trackingNumber,Instant shippedAt,Instant shipBy) {}
 
     @GetMapping("/admin/orders/{orderId}")
     @org.springframework.transaction.annotation.Transactional(readOnly=true)
@@ -144,7 +147,9 @@ public class OrderController {
                 reviews.existsByOrderId(orderId),cases.one(orderId));
         var photos=order.getItems().stream().filter(item->item.getPrimaryImageStorageKey()!=null)
                 .map(item->new AdminPhoto(item.getListingId(),storage.publicUrl(item.getPrimaryImageStorageKey()))).toList();
-        return ApiResponse.success(new AdminOrder(details,photos));
+        var shipment=shipments.findByOrderId(orderId);
+        return ApiResponse.success(new AdminOrder(details,photos,shipment.map(s->s.getCarrierCode()).orElse(null),
+                shipment.map(s->s.getTrackingNumber()).orElse(null),shipment.map(s->s.getShippedAt()).orElse(null),order.getShipBy()));
     }
 
     @GetMapping("/users/me/orders")
