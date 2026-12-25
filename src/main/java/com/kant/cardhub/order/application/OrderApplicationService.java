@@ -1,6 +1,8 @@
 package com.kant.cardhub.order.application;
 
 import com.kant.cardhub.operations.SellerService;
+import com.kant.cardhub.common.error.BusinessException;
+import com.kant.cardhub.common.error.ErrorCode;
 import com.kant.cardhub.common.security.SensitiveDataCipher;
 import com.kant.cardhub.order.application.port.AcceptedOfferPort;
 import com.kant.cardhub.order.application.port.ListingReservationPort;
@@ -117,6 +119,11 @@ public class OrderApplicationService {
         }
         SensitiveDataCipher.EncryptedValue address = sensitiveDataCipher.encrypt(serializedShippingAddress);
         Instant now = clock.instant();
+        // lockAvailable already holds both participant rows in stable order until commit.
+        if (orderRepository.coolingDown(buyerId,now.minusSeconds(7200),now.minusSeconds(3600),now))
+            throw new BusinessException(ErrorCode.RESERVATION_COOLDOWN);
+        if (orderRepository.atReservationLimit(buyerId,sellerId))
+            throw new BusinessException(ErrorCode.RESERVATION_LIMIT_EXCEEDED);
         Long acceptedPrice = acceptedOfferId == null
                 ? null
                 : acceptedOfferPort.quote(acceptedOfferId, buyerId, listings.getFirst().id());
@@ -180,6 +187,8 @@ public class OrderApplicationService {
     @Transactional
     public void cancel(UUID buyerId, UUID orderId) {
         Order order = lock(orderId);
+        order.requireBuyer(buyerId);
+        if (order.isPaymentInFlight()) throw new BusinessException(ErrorCode.PAYMENT_IN_PROGRESS);
         order.cancelByBuyer(buyerId, clock.instant());
         listingReservationPort.releaseOwned(listingIds(order), order.getId());
     }

@@ -248,6 +248,19 @@ class ReleasePostgresTest {
         assertThat(state("select status from listings where id=?",listing)).isEqualTo("HIDDEN");
     }
 
+    @Test
+    void repeatedCancellationsBlockOnlyNewReservationsForOneHour() {
+        for (int n=0;n<5;n++) {
+            var order=draft(null);
+            assertThat(repository.atReservationLimit(buyer,seller)).isTrue();
+            orders.cancel(buyer,order.getId());
+        }
+        assertThatThrownBy(()->draft(null)).isInstanceOfSatisfying(BusinessException.class,
+            e->assertThat(e.errorCode().name()).isEqualTo("RESERVATION_COOLDOWN"));
+        db.update("update orders set unpaid_ended_at=unpaid_ended_at-interval '61 minutes' where buyer_id=?",buyer);
+        assertThat(draft(null)).isNotNull();
+    }
+
     private Order draft(UUID offer) {
         return orders.createSingle(buyer,listing,offer,"Seoul test address");
     }

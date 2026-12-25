@@ -23,6 +23,22 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
             """,nativeQuery=true)
     boolean hasIneligibleItems(UUID id);
 
+    @Query(value="""
+            select count(*) >= 5 or count(*) filter(where seller_id=:seller) > 0
+            from orders where buyer_id=:buyer and status='PAYMENT_PENDING'
+            """, nativeQuery=true)
+    boolean atReservationLimit(UUID buyer, UUID seller);
+
+    // The fifth event starts a full hour of cooldown even as earlier events age out.
+    @Query(value="""
+            select exists(select 1 from (
+                select unpaid_ended_at as ended,
+                       lag(unpaid_ended_at,4) over (order by unpaid_ended_at,id) as first_ended
+                from orders where buyer_id=:buyer and unpaid_ended_at>:since and unpaid_ended_at<=:now
+            ) recent where ended>:cutoff and first_ended>ended-interval '1 hour')
+            """,nativeQuery=true)
+    boolean coolingDown(UUID buyer, Instant since, Instant cutoff, Instant now);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from CommerceOrder o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") UUID id);

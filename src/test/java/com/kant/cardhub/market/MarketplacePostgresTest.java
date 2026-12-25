@@ -510,7 +510,20 @@ class MarketplacePostgresTest {
         }
     }
 
-    private UUID user(){UUID id=UUID.randomUUID();jdbc.update("INSERT INTO users(id,nickname,role,status,created_at,updated_at) VALUES(?,?,'USER','ACTIVE',now(),now())",id,"user-"+id.toString().substring(0,8));return id;}
+    private UUID user() {
+        UUID id=UUID.randomUUID();
+        jdbc.update("insert into users(id,nickname,role,status,created_at,updated_at) values(?,?,'USER','ACTIVE',now(),now())",
+            id,"user-"+id.toString().substring(0,8));
+        jdbc.update("""
+            insert into seller_profiles(user_id,seller_type,phone_ciphertext,email_ciphertext,key_version,
+            verification_id,requested_at,verified_at) values(?,'INDIVIDUAL','phone','email','test',?,now(),now())
+            """,id,UUID.randomUUID());
+        jdbc.update("""
+            insert into payout_accounts(id,seller_id,bank,account_ciphertext,holder_ciphertext,key_version,
+            last_four,created_at,verified_at) values(?,?,'test','number','holder','test','0000',now(),now())
+            """,UUID.randomUUID(),id);
+        return id;
+    }
     private void recordTrade(UUID seller,UUID buyer,CardCondition condition,Grading grading,long price){
         recordTradeAt(seller, buyer, VARIANT, condition, grading, price, Instant.now());
     }

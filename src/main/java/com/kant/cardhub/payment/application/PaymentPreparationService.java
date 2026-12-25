@@ -45,8 +45,10 @@ public class PaymentPreparationService {
             return new Preparation(sameRequest.getId(), sameRequest.getStatus(), false);
         }
         checkout.requireOpen();
-        if (paymentRepository.findByOrderId(command.orderId()).isPresent()) {
-            throw new BusinessException(ErrorCode.PAYMENT_ALREADY_PROCESSED);
+        var existing=paymentRepository.findByOrderId(command.orderId()).orElse(null);
+        if (existing!=null) {
+            throw new BusinessException(existing.getStatus()==PaymentStatus.UNKNOWN || existing.getStatus()==PaymentStatus.CONFIRMING
+                    ? ErrorCode.PAYMENT_IN_PROGRESS : ErrorCode.PAYMENT_ALREADY_PROCESSED);
         }
 
         Order order = orderRepository.findByIdForUpdate(command.orderId())
@@ -55,6 +57,10 @@ public class PaymentPreparationService {
             throw new IllegalArgumentException("tossOrderId must match the server-issued orderNo");
         }
         order.requireBuyer(command.buyerId());
+        if (order.isPaymentInFlight()) throw new BusinessException(ErrorCode.PAYMENT_IN_PROGRESS);
+        if (order.getStatus()!=com.kant.cardhub.order.domain.OrderStatus.PAYMENT_PENDING)
+            throw new BusinessException(ErrorCode.ORDER_INVALID_STATE);
+        if (!clock.instant().isBefore(order.getReservationExpiresAt())) throw new BusinessException(ErrorCode.RESERVATION_EXPIRED);
         if (orderRepository.hasIneligibleItems(order.getId())) throw new BusinessException(ErrorCode.SELLER_NOT_READY);
         order.beginPayment(command.buyerId(), command.amount(), clock.instant());
         Payment payment = Payment.prepare(

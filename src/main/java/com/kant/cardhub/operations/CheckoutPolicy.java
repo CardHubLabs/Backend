@@ -19,6 +19,6 @@ public class CheckoutPolicy {
     }
 
     public void requireOpen() {
-        if (!open) throw new BusinessException(ErrorCode.BUSINESS_RULE_VIOLATION, "현재 신규 주문과 결제가 중단되어 있습니다.");
+        if (!open) throw new BusinessException(ErrorCode.CHECKOUT_DISABLED);
     }
 }

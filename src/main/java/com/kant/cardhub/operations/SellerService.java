@@ -103,7 +103,7 @@ public class SellerService {
     }
 
     public void requireReady(UUID sellerId) {
-        if (!profile(sellerId).ready()) throw new BusinessException(ErrorCode.BUSINESS_RULE_VIOLATION,
+        if (!profile(sellerId).ready()) throw new BusinessException(ErrorCode.SELLER_NOT_READY,
                 "개인 판매자 인증과 정산 계좌 확인을 완료해 주세요.");
     }
 

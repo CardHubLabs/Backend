@@ -32,6 +32,11 @@ public enum ErrorCode {
     OFFER_INVALID_STATE(HttpStatus.CONFLICT, "현재 제안 상태에서는 처리할 수 없습니다."),
     OFFER_FORBIDDEN(HttpStatus.FORBIDDEN, "제안을 처리할 권한이 없습니다."),
 
+    CHECKOUT_DISABLED(HttpStatus.UNPROCESSABLE_CONTENT, "현재 신규 주문과 결제가 중단되어 있습니다."),
+    RESERVATION_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "결제 대기 주문은 판매자별 1건, 전체 5건까지 가능합니다."),
+    RESERVATION_COOLDOWN(HttpStatus.TOO_MANY_REQUESTS, "반복 미결제로 새 예약이 한 시간 제한됩니다."),
+    RESERVATION_EXPIRED(HttpStatus.CONFLICT,"예약 시간이 지났습니다. 다시 주문해 주세요."),
+    PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT,"결제 결과를 확인 중입니다."),
     SELLER_NOT_READY(HttpStatus.UNPROCESSABLE_CONTENT, "현재 구매할 수 없는 매물 또는 판매자입니다."),
     ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
     ORDER_INVALID_STATE(HttpStatus.CONFLICT, "현재 주문 상태에서는 처리할 수 없습니다."),

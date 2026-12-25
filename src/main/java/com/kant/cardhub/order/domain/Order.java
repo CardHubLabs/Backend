@@ -93,6 +93,9 @@ public class Order {
     @Column(name = "reservation_expires_at", nullable = false)
     private Instant reservationExpiresAt;
 
+    @Column(name="unpaid_ended_at")
+    private Instant unpaidEndedAt;
+
     @Column(name = "shipping_address_ciphertext", nullable = false, columnDefinition = "text")
     private String shippingAddressCiphertext;
 
@@ -212,6 +215,7 @@ public class Order {
     public void cancelByBuyer(UUID actorId, Instant now) {
         requireBuyer(actorId);
         cancelPending(now);
+        unpaidEndedAt = now;
     }
 
     public void cancelExpired(Instant now) {
@@ -219,6 +223,7 @@ public class Order {
         if (paymentInFlight || now.isBefore(reservationExpiresAt)) {
             throw new IllegalStateException("Order cannot be expired");
         }
+        unpaidEndedAt = reservationExpiresAt;
         status = OrderStatus.CANCELLED;
         touch(now);
     }
