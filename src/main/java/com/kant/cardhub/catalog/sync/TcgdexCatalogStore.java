@@ -267,7 +267,7 @@ public class TcgdexCatalogStore {
         String image = TcgdexClient.text(detail, "image");
         if (!id.equals(TcgdexClient.text(detail, "id")) || !valid(name, 200) || !valid(number, 50)
                 || (rarity != null && rarity.length() > 100) || (image != null && image.length() > 990)) {
-            return quarantineCard(run, language, id, "Invalid card detail", detail);
+            return quarantineCard(run, language, id, "Invalid card detail", detail, false);
         }
         var work = jdbc.queryForMap("""
                 SELECT c.set_source_id, c.card_id, s.card_set_id
@@ -283,18 +283,18 @@ public class TcgdexCatalogStore {
         UUID card = (UUID) work.get("card_id");
         boolean firstImport = card == null;
         if (set == null || !expectedSet.equals(TcgdexClient.text(detail.path("set"), "id"))) {
-            return quarantineCard(run, language, id, "Card set does not match source set", detail);
+            return quarantineCard(run, language, id, "Card set does not match source set", detail, true);
         }
         if (card != null) {
             List<Map<String, Object>> existing = jdbc.queryForList("SELECT card_set_id, card_number FROM cards WHERE id = ?", card);
             if (existing.isEmpty() || !set.equals(existing.getFirst().get("card_set_id"))
                     || !number.equals(existing.getFirst().get("card_number"))) {
-                return quarantineCard(run, language, id, "Previously mapped card was moved or renumbered", detail);
+                return quarantineCard(run, language, id, "Previously mapped card was moved or renumbered", detail, true);
             }
         } else {
             Integer duplicates = jdbc.queryForObject("SELECT count(*) FROM cards WHERE card_set_id = ? AND card_number = ?", Integer.class, set, number);
             if (duplicates != null && duplicates > 0 || hasPossibleLegacyMatch(set, expectedSet, number)) {
-                return quarantineCard(run, language, id, "Possible existing unmanaged card; manual review required", detail);
+                return quarantineCard(run, language, id, "Possible existing unmanaged card; manual review required", detail, true);
             }
             card = UUID.randomUUID();
             jdbc.update("""
@@ -444,9 +444,14 @@ public class TcgdexCatalogStore {
         return matches != null && matches > 0;
     }
 
-    private Outcome quarantineCard(UUID run, String language, String id, String reason, JsonNode detail) {
+    private Outcome quarantineCard(UUID run, String language, String id, String reason, JsonNode detail, boolean identityChanged) {
         review(run, language + ":" + id, reason, detail.toString());
-        jdbc.update("UPDATE cards SET detail_status='REVIEW' WHERE id=(SELECT card_id FROM tcgdex_cards WHERE language=? AND source_id=?) AND detail_status<>'READY'",language,id);
+        // Retain a good snapshot on malformed data, but block sales when the mapped identity changed.
+        jdbc.update("""
+            UPDATE cards SET detail_status='REVIEW'
+            WHERE id=(SELECT card_id FROM tcgdex_cards WHERE language=? AND source_id=?)
+              AND (detail_status<>'READY' OR ?)
+            """,language,id,identityChanged);
         jdbc.update("UPDATE tcgdex_cards SET requested=false,next_fetch_at = ?, failures = 0, last_error = ? WHERE language = ? AND source_id = ?",
                 future(Duration.ofDays(30)), reason, language, id);
         return new Outcome(0, 1);

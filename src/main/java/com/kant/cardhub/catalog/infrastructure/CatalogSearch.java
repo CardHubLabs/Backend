@@ -85,6 +85,8 @@ public class CatalogSearch {
                        VersionType kind,boolean listed,Long minimum,Long maximum,String sort,int page,int size,CardCondition condition) {
         if (page<0 || size<1 || size>100 || minimum!=null && maximum!=null && minimum>maximum)
             throw new IllegalArgumentException("검색 범위를 확인해 주세요.");
+        if (sort!=null && !List.of("","name","set-order","price-asc","price-desc","reference-desc").contains(sort))
+            throw new IllegalArgumentException("지원하지 않는 카드 정렬입니다.");
         Map<String,Object> args=new HashMap<>();
         args.put("allSets",sets.isEmpty());
         args.put("sets",sets.isEmpty()?List.of(new UUID(0,0)):sets);

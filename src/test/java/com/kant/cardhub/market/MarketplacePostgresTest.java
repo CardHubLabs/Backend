@@ -356,6 +356,41 @@ class MarketplacePostgresTest {
     }
 
     @Test
+    @Transactional
+    void splitPrintingKeepsReferencedIdsAndOnlyReplacesUnusedVariants() {
+        var run=store.startRun();
+        for (String set:List.of("split-unused","split-listed")) {
+            queue(run,set);
+            String id=set+"-001";
+            var source=detail(set);
+            store.applyCard(run,"EN",id,source);
+            var card=jdbc.queryForObject("select card_id from tcgdex_cards where source_id=?",UUID.class,id);
+            var original=jdbc.queryForObject("select id from card_variants where card_id=?",UUID.class,card);
+            UUID listing=null;
+            if (set.equals("split-listed")) {
+                listing=listings.saveAndFlush(Listing.create(user(),original,CardCondition.NEAR_MINT,null,null,
+                        11000,0,Instant.now())).getId();
+                assertThat(jdbc.queryForObject("select count(*) from available_listings where id=?",Long.class,listing)).isOne();
+            }
+            var rows=source.putArray("variants_detailed");
+            rows.addObject().put("variantId","early").put("type","normal").put("stamp","first edition");
+            rows.addObject().put("variantId","late").put("type","normal");
+            store.applyCard(run,"EN",id,source);
+            var variants=jdbc.queryForList("select id from card_variants where card_id=?",UUID.class,card);
+            if (listing==null) {
+                assertThat(variants).hasSize(2).doesNotContain(original);
+            } else {
+                assertThat(variants).containsExactly(original);
+                assertThat(jdbc.queryForObject("select detail_status from cards where id=?",String.class,card))
+                        .isEqualTo("REVIEW");
+                assertThat(jdbc.queryForObject("select card_variant_id from listings where id=?",UUID.class,listing))
+                        .isEqualTo(original);
+                assertThat(jdbc.queryForObject("select count(*) from available_listings where id=?",Long.class,listing)).isZero();
+            }
+        }
+    }
+
+    @Test
     void indexDoesNotScheduleAllDetailsAndPrepareIsDeduplicated() {
         UUID run=store.startRun();
         queue(run,"market-index");
@@ -480,6 +515,9 @@ class MarketplacePostgresTest {
                 UUID.randomUUID(), set.id(), "DON!! Card");
         catalog.createCard(owner,set.id(),"Monkey.D.Luffy","OPTEST-001",null,"Monkey.D.Luffy",null,"SR");
         entityManager.flush();
+        assertThat(catalog.packs(GameCode.ONE_PIECE,null,set.id(),null)).singleElement()
+                .satisfies(pack->assertThat(pack.nameKo()).isEqualTo("Alias test"));
+        assertThat(catalog.cards(set.id(),null,"루피",null,null,false,0,10).items().getFirst().setNameKo()).isNull();
         assertThat(catalog.cards(set.id(),null,"noMatch9402",null,null,false,0,10).totalElements()).isZero();
         assertThat(catalog.cards(set.id(),null,"루피",null,null,false,0,10).items())
                 .extracting(CatalogView.CardSummary::name).containsExactly("Monkey.D.Luffy");

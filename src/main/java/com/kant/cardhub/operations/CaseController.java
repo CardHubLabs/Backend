@@ -65,8 +65,18 @@ public class CaseController {
         var row=db.queryForList("""
             select l.id,l.seller_id,l.card_variant_id,l.status,l.moderation_status,l.price,l.shipping_fee,
                 l.grading_company,l.grading_grade,l.grading_cert_number,c.name,c.card_number,v.language,
-                v.print_type,v.version_type,l.description
-            from listings l join card_variants v on v.id=l.card_variant_id join cards c on c.id=v.card_id where l.id=?
+                v.print_type,v.version_type,l.description,link.order_id,link.order_no,
+                s.id as settlement_id,s.status as settlement_status,
+                r.opened_at is not null and r.resolved_at is null as risk_review_required
+            from listings l join card_variants v on v.id=l.card_variant_id join cards c on c.id=v.card_id
+            left join lateral (
+                select o.id as order_id,o.order_no from order_items i join orders o on o.id=i.order_id
+                where i.listing_id=l.id and o.status not in ('REFUNDED','CANCELLED')
+                order by o.created_at desc,o.id limit 1
+            ) link on true
+            left join settlements s on s.order_id=link.order_id
+            left join order_risk_reviews r on r.order_id=link.order_id
+            where l.id=?
             """,id).stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.LISTING_NOT_FOUND));
         return ApiResponse.success(row);
     }

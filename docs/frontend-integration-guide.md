@@ -1,5 +1,73 @@
 # 프론트 개발 인수인계
 
+## V040–V045 연동 우선순위
+
+Frontend `3fdc798e` 기준이다. 아래 경로 앞에 `/api/v1`을 붙인다. [가격과 거래 처리 기준](backend-changes-v040-v045.md)에서 상태별 처리 이유를 확인할 수 있다.
+
+### 1. 운영자 배송 완료 화면을 함께 배포한다
+
+현재 `features/operations/search-api.ts`의 `markDelivered`는 본문 없이 요청한다. 새 서버에서는 이 요청이 400으로 거절된다. `GET /admin/orders/{orderId}`에서 주문과 함께 오는 `carrierCode`, `trackingNumber`, `shippedAt`, `shipBy`를 보여 주고 증빙을 확인하게 한다.
+
+`POST /admin/orders/{orderId}/shipment/delivered`에 다음 형식의 본문을 보낸다.
+
+```json
+{
+  "evidenceRef": "배송조회-검토기록-1234",
+  "deliveredAt": "2026-12-24T05:30:00Z"
+}
+```
+
+`evidenceRef`는 1~120자다. 실제 증빙을 찾을 수 있는 참조번호를 받는다. 배송 시각을 모르면 `deliveredAt`을 생략한다. 발송 10일 경과는 운영자에게 확인을 요청하는 기준이다. 사용자의 화면에서 임의로 배송 완료 처리하거나 자동 확정 시계를 시작하지 않는다.
+
+### 2. 주문과 결제에서 오류 코드별로 행동을 안내한다
+
+| 응답 | 처리 |
+|---|---|
+| 422 `CHECKOUT_DISABLED` | 신규 주문·결제 중단을 안내한다. 이미 접수한 결과 조회는 유지한다. |
+| 422 `SELLER_NOT_READY` | 해당 매물을 다시 확인한다. 다른 판매자의 주문까지 막지 않는다. |
+| 409 `RESERVATION_LIMIT_EXCEEDED` | 같은 판매자의 대기 주문 또는 전체 5건을 확인할 수 있도록 내 구매 목록을 연다. |
+| 429 `RESERVATION_COOLDOWN` | 반복 미결제로 한 시간 동안 새 예약이 제한됨을 안내한다. 기존 주문은 계속 처리한다. |
+| 409 `RESERVATION_EXPIRED` | 기존 결제창을 닫고 매물 상태를 갱신한다. |
+| 409 `PAYMENT_IN_PROGRESS`, `PAYMENT_ALREADY_PROCESSED` | 주문의 결제 결과를 다시 조회한다. 결제 요청을 새 키로 반복하지 않는다. |
+
+- `GET /users/me`가 `SUSPENDED`를 반환해도 내 주문·판매·문의·정산 조회와 기존 거래 처리로 이동할 수 있어야 한다. 신규 매물 등록과 새 주문은 숨긴다.
+- 운영자가 결제 실패를 확인할 때는 기존 `POST /admin/payments/{id}/confirm-failure`에 최신 `confirmAttemptCount`를 `attempt`로 보낸다. `failureConfirmable`을 검토할 때 `UNSUPPORTED_PAYMENT_METHOD`와 `PROVIDER_IDENTITY_MISMATCH`도 고려한다. 승인 여부가 불확실하면 재조회만 허용하고 최종 처리는 서버 응답을 따른다.
+- 환불 실패 확정에는 최신 환불 응답의 `attempt`와 `processingCount`, 결제사 확인 번호 `providerReference`와 `reason`을 보낸다. 성공 후 주문과 환불 상태를 다시 읽는다. 실패 확정 요청은 실제 환불을 실행하지 않는다.
+
+### 3. 새 주소 7개를 연결한다
+
+| 요청 | 화면에서 쓸 정보 |
+|---|---|
+| `GET /admin/work-queue?kind=DELIVERY_DELAY&page=0` | 전체 분류별 `counts`와 선택한 분류의 `items`를 50개씩 받는다. 분류는 생략할 수 있다. 항목 키는 `kind`, `id`, `order_id`, `since`다. |
+| `GET /admin/listings/{id}` | 신고·중복 인증번호 검토에 사용한다. `order_id`, `order_no`, `settlement_id`, `settlement_status`, `risk_review_required`로 거래와 지급 보류 여부를 확인한다. |
+| `POST /admin/certificate-reviews/{id}/{other}/complete` | 목록의 `listing_id`와 `other_listing_id`를 순서대로 넣고 본문에 `reason`을 보낸다. |
+| `POST /admin/orders/{id}/risk-review` | 분쟁 처리 후 검토 사유 `reason`을 보낸다. 지급 보류 해제는 별도 작업이다. |
+| `POST /admin/refunds/{id}/confirm-failure` | 미환불을 확인한 운영자가 위의 환불 실패 확정 필드 4개를 보낸다. |
+| `GET /admin/verified-prices?staleOnly=true&page=0&size=20` | 오래된 등록가부터 카드명·판본·기준일·출처를 확인한다. 전체 목록은 `staleOnly=false`다. 다음 페이지는 `hasNext`로 판단한다. |
+| `GET /market/reference-prices/batch?variantIds=UUID1,UUID2` | 한 번에 판본 1~50개를 받는다. 판본별 값이 없으면 해당 키의 값은 `null`이다. |
+
+대기열 분류는 미발송 `UNSHIPPED`, 배송 지연 `DELIVERY_DELAY`, 결제 `PAYMENT`, 환불 `REFUND`, 답변 대기 `SUPPORT`, 거래 검토 `RISK`, 배송비 초과 `FREIGHT`, 판본 확인 `PRINTING`이다. 주문 날짜나 일부 페이지에서 건수를 추정할 필요가 없다. 결제 정보 없이 만료된 주문은 결제 대기열에서 `id`가 `order_id`와 같으므로 주문 상세로 연결한다.
+
+### 4. 카드 검색과 가격 알림
+
+- `GET /catalog/cards`에서 `price-desc`는 매물가, `reference-desc`는 표시 중인 판본의 미감정 참고가다. `referencePrice`에서 `krwReference`, 출처, 기준 시각, `stale`을 읽는다. 세부 상태를 구분하지 않은 값에는 **미감정 전체 · 상태 미구분**을 붙인다. 가격이 없으면 0원으로 표시하지 않는다.
+- `GET /catalog/cards`와 `GET /listings`의 `condition=NEAR_MINT`는 미감정 니어민트 이상이다. 민트도 포함한다. 감정사·감정 등급과 함께 전송하지 않는다. 등급별 시장 응답은 `volume7d`, `volume30d`, `volume90d`, `excludedCount30d`로 집계 구간을 구분한다.
+- `POST /price-alerts`에서 `cardVariantId`와 `targetPrice`를 보내면 매물이 없어도 원화 알림을 설정할 수 있다. 500~100,000,000원의 정수만 받는다. `thresholdPercentage`와 `listingId`는 빼고 원하는 상태 또는 감정 등급만 함께 보낸다. 예를 들어 `{"cardVariantId":"40000000-0000-0000-0000-000000000001","gradingCompany":"PSA","grade":"10","targetPrice":50000}`은 해당 PSA 10의 최저 매물가가 5만 원 이하일 때 한 번 알린다. 이미 조건을 만족하면 바로 알린다.
+- `features/live/price-alerts-api.ts`의 알림가 계산에서 `targetPrice`가 있으면 해당 값을 그대로 사용한다. 이때 비율과 기준가는 0이다. 비율 알림은 기존 방식대로 계산한다.
+
+### 5. 화면에서 중복 조회를 줄인다
+
+| 화면 | 응답 사용법 |
+|---|---|
+| 매물·제안 | 매물 상세의 `myOffer`는 본인의 진행 중 제안만 내려온다. 로그인별 응답을 공유 캐시하지 않는다. `GET /users/me/offers`에 선택한 `status`를 보낼 수 있다. |
+| 장바구니·관심·제안 | `card`에 판본, 세트, 번호, 희귀도와 이미지가 있다. 장바구니는 `effectiveStatus`로 상태를 표시하고 `available`로 주문 가능 여부를 판단한다. |
+| 주문 | 요약과 상세에 `sellerNickname`, `firstItemName`, `itemCount`가 있다. 항목의 `card`는 현재 카탈로그 정보다. 계약 금액과 상태는 주문에 저장된 값을 표시한다. |
+| 상점·자산·도감 | 상점에 세트와 판본 정보가 추가됐다. 평가 손익은 시세가 있는 보유분 원가 `pricedCost`를 사용한다. 도감의 `buyableMissingCount`와 `lowestAsk`는 본인 매물을 제외하고 영문 대표 판본에 연결된 언어판을 합산한다. |
+| 운영·문의 | 운영 거래에 `card`, 외부 상품 연결 목록에 카드명과 판본 정보가 있다. 문의 목록의 `last_message_at`, `last_author_role`, 상세의 `lastMessageAt`, `lastAuthorRole`, 증빙의 `owner_role`을 사용한다. |
+| 알림 | `DELIVERED`, `DELIVERY_DELAY`, `REVIEW_RECEIVED`, `LISTING_MODERATION`의 표시 문구와 이동 경로를 추가한다. |
+
+프론트 계약 사본을 갱신할 때 새 주소 7개와 요청 필드 `evidenceRef`, `targetPrice`를 함께 반영한다. 연동 전이라면 계약 검사에서 미호출 주소와 누락된 요청 필드가 보고된다. 기존 주소·쿼리·응답 필드 검사도 함께 실행한다.
+
 ## V033–V039 연동 우선순위
 
 Backend `feat/backend-release-readiness`의 `2abd889`와 Frontend `da769aae` 기준이다. [백엔드 변경 내역과 신규 API 9개](backend-changes-v033-v039.md)에서 요청 조건을 확인할 수 있다. 화면별 수정 파일·요청 예시·인수 체크리스트는 Frontend 저장소의 `docs/backend-integration-v033-v039.md`에 있다.

@@ -68,6 +68,39 @@ class TossPaymentGatewayTest {
     }
 
     @Test
+    void unknownOrForeignKeyNeverReleasesAnOrderThatHasAPayment() throws Exception {
+        var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        var orderStatus=new java.util.concurrent.atomic.AtomicInteger(200);
+        server.createContext("/v1/payments/",exchange->{
+            String path=exchange.getRequestURI().getPath();
+            int status=path.endsWith("/foreign")?200:path.endsWith("/missing")?404:orderStatus.get();
+            String body=status==200
+                    ? "{\"paymentKey\":\"foreign\",\"orderId\":\"another\",\"status\":\"DONE\",\"totalAmount\":1000}"
+                    : "{\"code\":\"NOT_FOUND_PAYMENT\"}";
+            byte[] bytes=body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type","application/json");
+            exchange.sendResponseHeaders(status,bytes.length);
+            try(var out=exchange.getResponseBody()){out.write(bytes);}
+        });
+        server.start();
+        try {
+            var http=new TossPaymentGateway(RestClient.builder(),new TossPaymentProperties("toss",
+                    "http://127.0.0.1:"+server.getAddress().getPort(),"test_secret",Duration.ofSeconds(3),
+                    Duration.ofSeconds(3)),Clock.systemUTC());
+            for (int status:java.util.List.of(200,500)) {
+                orderStatus.set(status);
+                for (String key:java.util.List.of("foreign","missing"))
+                    assertThat(http.inspect(key,"own",1000)).isEqualTo(PaymentGateway.Review.UNRESOLVED);
+            }
+            orderStatus.set(404);
+            assertThat(http.inspect("foreign","own",1000)).isEqualTo(PaymentGateway.Review.OTHER_ORDER);
+            assertThat(http.inspect("missing","own",1000)).isEqualTo(PaymentGateway.Review.MISSING);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void ambiguousConfirmFailureNeverReleasesTheReservation() {
         PaymentGateway.PaymentGatewayResult result =
                 gateway.classifyConfirmFailure("ALREADY_PROCESSED_PAYMENT");

@@ -166,7 +166,7 @@ class PostgreSqlMigrationTest {
     }
 
     @Test
-    void upgradesRepresentativeV015DataThroughV027() {
+    void upgradesV015OrdersWithoutRepricingLegacyShipping() {
         String schema = "upgrade_test";
         jdbcTemplate.execute("drop schema if exists " + schema + " cascade");
         jdbcTemplate.execute("create schema " + schema);
@@ -184,13 +184,14 @@ class PostgreSqlMigrationTest {
             insertUpgradeUser(upgrade, buyerId, "buyer", now);
             insertUpgradeListing(upgrade, firstListingId, sellerId, 10_000, now);
             insertUpgradeListing(upgrade, secondListingId, sellerId, 9_000, now.plusSeconds(1));
+            upgrade.update("update listings set shipping_fee=67000 where id=?",firstListingId);
             upgrade.update("""
                     insert into orders(
                         id, buyer_id, seller_id, item_subtotal, shipping_fee, total_amount,
                         status, payment_in_flight, reservation_expires_at,
                         shipping_address_ciphertext, shipping_address_key_version,
                         created_at, updated_at, version
-                    ) values (?, ?, ?, 10000, 3000, 13000, 'PAYMENT_PENDING', false, ?,
+                    ) values (?, ?, ?, 10000, 67000, 77000, 'PAYMENT_PENDING', false, ?,
                               'legacy-ciphertext', 'v1', ?, ?, 0)
                     """, orderId, buyerId, sellerId, timestamp(now.plusSeconds(600)),
                     timestamp(now), timestamp(now));
@@ -204,7 +205,7 @@ class PostgreSqlMigrationTest {
                         id, order_id, buyer_id, idempotency_key, payment_key, toss_order_id,
                         amount, status, created_at, updated_at, version
                     ) values (?, ?, ?, 'legacy-idem', 'legacy-payment-key', 'legacy-order-id',
-                              13000, 'UNKNOWN', ?, ?, 0)
+                              77000, 'UNKNOWN', ?, ?, 0)
                     """, UUID.randomUUID(), orderId, buyerId, timestamp(now), timestamp(now));
             upgrade.update("""
                     insert into favorites(id, user_id, listing_id, created_at)
@@ -236,7 +237,21 @@ class PostgreSqlMigrationTest {
                     .isEqualTo("NEAR_MINT");
             assertThat(upgrade.queryForObject(
                     "select shipping_fee_snapshot from order_items where order_id = ?", Long.class, orderId))
-                    .isEqualTo(3_000L);
+                    .isEqualTo(67_000L);
+            assertThat(upgrade.queryForObject("select total_amount from orders where id=?",Long.class,orderId))
+                    .isEqualTo(77_000L);
+            com.kant.cardhub.SellerFixture.verified(upgrade,sellerId);
+            assertThat(upgrade.queryForObject("select count(*) from available_listings where seller_id=?",Long.class,sellerId))
+                    .isOne();
+            assertThat(upgrade.queryForObject("select count(*) from available_listings where id=?",Long.class,firstListingId))
+                    .isZero();
+            upgrade.update("update listings set status='HIDDEN' where id=?",firstListingId);
+            org.assertj.core.api.Assertions.assertThatThrownBy(()->upgrade.update(
+                    "update listings set shipping_fee=50001 where id=?",secondListingId))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            upgrade.update("update listings set shipping_fee=50000 where id=?",firstListingId);
+            assertThat(upgrade.queryForObject("select shipping_fee_snapshot from order_items where order_id=?",
+                    Long.class,orderId)).isEqualTo(67_000L);
             assertThat(upgrade.queryForObject(
                     "select count(*) from favorites where user_id = ?", Long.class, buyerId)).isOne();
             assertThat(upgrade.queryForObject(

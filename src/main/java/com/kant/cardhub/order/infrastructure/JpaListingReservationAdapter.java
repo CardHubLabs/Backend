@@ -100,6 +100,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
             UUID id = (UUID) row[0];
             String status = String.valueOf(row[6]);
             String moderationStatus = String.valueOf(row[9]);
+            if ("RESERVED".equals(status)) throw new BusinessException(ErrorCode.LISTING_ALREADY_RESERVED);
             if (!"ACTIVE".equals(status) || !"CLEAR".equals(moderationStatus)) {
                 throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
             }

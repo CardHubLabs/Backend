@@ -1,6 +1,8 @@
 # CardHub Backend
 
-[V033–V039 백엔드 변경 내역과 신규 API](docs/backend-changes-v033-v039.md) · [프론트 연동 우선순위](docs/frontend-integration-guide.md)
+[V040–V045 주문·결제·정산과 가격 조회 변경 내역](docs/backend-changes-v040-v045.md) · [프론트 연동 우선순위](docs/frontend-integration-guide.md)
+
+[V033–V039 백엔드 변경 내역과 신규 API](docs/backend-changes-v033-v039.md)
 
 [등급별 참고가 수집·조회·운영 변경 내역](docs/reference-prices.md)
 

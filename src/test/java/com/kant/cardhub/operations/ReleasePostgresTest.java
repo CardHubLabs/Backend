@@ -96,6 +96,8 @@ class ReleasePostgresTest {
         assertThat(db.queryForObject("""
             select count(*) from notifications where reference_id=? and type='SHIPMENT_OVERDUE'
             """,Long.class,order.getId())).isEqualTo(2);
+        shipping.register(seller,order.getId(),"kr.cjlogistics","1"+System.nanoTime());
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("SHIPPED");
     }
 
     @Test
@@ -250,6 +252,52 @@ class ReleasePostgresTest {
         assertThat(state("select status from listings where id=?",listing)).isEqualTo("HIDDEN");
     }
 
+    private UUID anotherListing(UUID owner) {
+        var id=UUID.randomUUID();
+        db.update("""
+            insert into listings(id,seller_id,card_variant_id,card_condition,price,shipping_fee,status,version,created_at,updated_at)
+            values(?,?,?,'NEAR_MINT',14000,0,'ACTIVE',0,now(),now())
+            """,id,owner,ANCHOR);
+        return id;
+    }
+
+    @Test
+    void simultaneousOrdersCannotBypassOnePendingOrderPerSeller() throws Exception {
+        var start=new java.util.concurrent.CyclicBarrier(2);
+        try (var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var jobs=List.of(listing,anotherListing(seller)).stream().map(id->pool.submit(()->{
+                start.await(5,java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    orders.createSingle(buyer,id,null,"Seoul test address");
+                    return "CREATED";
+                } catch (BusinessException ex) {
+                    return ex.errorCode().name();
+                }
+            })).toList();
+            var results=new java.util.ArrayList<String>();
+            for (var job:jobs) results.add(job.get(15,java.util.concurrent.TimeUnit.SECONDS));
+            assertThat(results).containsExactlyInAnyOrder("CREATED","RESERVATION_LIMIT_EXCEEDED");
+        }
+    }
+
+    @Test
+    void fivePendingOrdersAcrossDifferentSellersBlockTheSixth() {
+        var pending=draft(null);
+        for (int i=1;i<5;i++) {
+            var owner=user("USER");
+            com.kant.cardhub.SellerFixture.verified(db,owner);
+            orders.createSingle(buyer,anotherListing(owner),null,"Seoul test address");
+        }
+        UUID other=user("USER");
+        com.kant.cardhub.SellerFixture.verified(db,other);
+        UUID sixth=anotherListing(other);
+        assertThatThrownBy(()->orders.createSingle(buyer,sixth,null,"Seoul test address"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                    e->assertThat(e.errorCode().name()).isEqualTo("RESERVATION_LIMIT_EXCEEDED"));
+        pay(pending);
+        assertThat(orders.createSingle(buyer,sixth,null,"Seoul test address")).isNotNull();
+    }
+
     @Test
     void repeatedCancellationsBlockOnlyNewReservationsForOneHour() {
         for (int n=0;n<5;n++) {
@@ -303,6 +351,8 @@ class ReleasePostgresTest {
         var order=draft(null);
         var payout=confirm(order);
         adminService.blockListing(admin,listing,"진품 여부 확인");
+        assertThat(cases.listing(listing).data()).containsEntry("order_id",order.getId())
+                .containsEntry("settlement_id",payout).containsEntry("risk_review_required",true);
         assertThat(state("select status from settlements where id=?",payout)).isEqualTo("HELD");
         adminService.unblockListing(admin,listing);
         assertThatThrownBy(()->settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"해제"))
@@ -326,6 +376,7 @@ class ReleasePostgresTest {
         assertThat(db.queryForObject("select count(*) from notifications where reference_id=? and user_id=? and type='DELIVERY_DELAY'",
                 Long.class,order.getId(),admin)).isOne();
         adminService.markShipmentDelivered(admin,order.getId(),null,"proof-1");
+        workQueue.resolve(admin,order.getId(),new OperationsController.Reason("발송과 수령 증빙 확인 완료"));
         assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("DELIVERED");
     }
 
@@ -537,6 +588,7 @@ class ReleasePostgresTest {
         var cert=String.format("%09d",Math.floorMod(seller.hashCode(),1000000000));
         var psa=new Grading("PSA","10",null,cert);
         var another=UUID.randomUUID();
+        com.kant.cardhub.SellerFixture.verified(db,buyer);
         db.update("""
             insert into listings(id,seller_id,card_variant_id,grading_company,grading_grade,grading_cert_number,
                 price,shipping_fee,status,version,created_at,updated_at)
@@ -547,6 +599,11 @@ class ReleasePostgresTest {
         var more=List.of(upload(5),upload(6));
         assertThat(db.queryForObject("select count(*) from certificate_reviews where other_listing_id=?",
                 Long.class,another)).isOne();
+        var reason=new CaseController.ReviewReason("기존 보유 증빙 확인");
+        assertThatThrownBy(()->cases.completeReview(buyer,ja.id(),another,reason)).isInstanceOf(BusinessException.class);
+        cases.completeReview(admin,ja.id(),another,reason);
+        assertThat(cases.certificateReviews(0).data()).noneMatch(row->another.equals(row.get("other_listing_id")));
+        assertThatThrownBy(()->cases.completeReview(admin,ja.id(),another,reason)).isInstanceOf(BusinessException.class);
         assertThatThrownBy(()->listings.create(seller,ANCHOR,CardLanguage.EN,null,psa,null,21000,0,more))
                 .isInstanceOf(BusinessException.class);
         var second=listings.create(seller,ANCHOR,CardLanguage.JA,CardCondition.NEAR_MINT,null,null,3500,0,more);
