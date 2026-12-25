@@ -113,7 +113,6 @@ class MarketplacePostgresTest {
         blocked.block(seller, "Test fixture", now);
         var reserved = listings.saveAndFlush(Listing.create(seller, japanese.id(), CardCondition.NEAR_MINT,
                 null, null, 1000, 0, now));
-        com.kant.cardhub.SellerFixture.verified(jdbc, seller);
         orderService.createSingle(buyer, reserved.getId(), null, "Seoul test shipping address");
         listings.saveAllAndFlush(List.of(hidden, blocked,
                 Listing.create(seller, japanese.id(), CardCondition.NEAR_MINT, null, null, 2500, 0, now),
@@ -410,7 +409,6 @@ class MarketplacePostgresTest {
         assertThat(market.market(VARIANT,null,null,null,null).data().recentPrice()).isNull();
         assertThat(market.market(VARIANT,null,"BGS","9.5",null).data().median30d()).isEqualTo(20000);
         var listing=listings.saveAndFlush(Listing.create(seller,VARIANT,null,psa10,"Graded",35000,3000,Instant.now()));
-        com.kant.cardhub.SellerFixture.verified(jdbc, seller);
         Order order=orderService.createSingle(buyer,listing.getId(),null,"Seoul test shipping address");
         var snapshot=order.getItems().getFirst();
         assertThat(snapshot.getGrading().getGrade()).isEqualTo("10");
@@ -514,14 +512,7 @@ class MarketplacePostgresTest {
         UUID id=UUID.randomUUID();
         jdbc.update("insert into users(id,nickname,role,status,created_at,updated_at) values(?,?,'USER','ACTIVE',now(),now())",
             id,"user-"+id.toString().substring(0,8));
-        jdbc.update("""
-            insert into seller_profiles(user_id,seller_type,phone_ciphertext,email_ciphertext,key_version,
-            verification_id,requested_at,verified_at) values(?,'INDIVIDUAL','phone','email','test',?,now(),now())
-            """,id,UUID.randomUUID());
-        jdbc.update("""
-            insert into payout_accounts(id,seller_id,bank,account_ciphertext,holder_ciphertext,key_version,
-            last_four,created_at,verified_at) values(?,?,'test','number','holder','test','0000',now(),now())
-            """,UUID.randomUUID(),id);
+        com.kant.cardhub.SellerFixture.verified(jdbc,id);
         return id;
     }
     private void recordTrade(UUID seller,UUID buyer,CardCondition condition,Grading grading,long price){

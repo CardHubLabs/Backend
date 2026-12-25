@@ -12,6 +12,17 @@ import java.time.ZoneOffset;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TossPaymentGatewayTest {
+    @Test
+    void independentReviewRequiresDefinitiveProviderEvidence() {
+        var full=new TossPaymentGateway.TossPaymentResponse("k","o",1000L,"CARD",null,"DONE","2026-12-01",1000L);
+        var partial=new TossPaymentGateway.TossPaymentResponse("k","o",1000L,"CARD",null,"PARTIAL_CANCELED",null,500L);
+        var canceled=new TossPaymentGateway.TossPaymentResponse("k","o",1000L,"CARD",null,"CANCELED",null,0L);
+        assertThat(TossPaymentGateway.classifyReview("k","o",1000,full)).isEqualTo(PaymentGateway.Review.FULL_BALANCE);
+        assertThat(TossPaymentGateway.classifyReview("k","o",500,full)).isEqualTo(PaymentGateway.Review.UNRESOLVED);
+        assertThat(TossPaymentGateway.classifyReview("k","o",1000,partial)).isEqualTo(PaymentGateway.Review.UNRESOLVED);
+        assertThat(TossPaymentGateway.classifyReview("k","o",1000,canceled)).isEqualTo(PaymentGateway.Review.FULLY_CANCELED);
+        assertThat(TossPaymentGateway.classifyReview("x","o",1000,canceled)).isEqualTo(PaymentGateway.Review.UNRESOLVED);
+    }
 
     private final TossPaymentGateway gateway = new TossPaymentGateway(
                 RestClient.builder(),

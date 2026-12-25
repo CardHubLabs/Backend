@@ -92,6 +92,34 @@ public class TossPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public Review inspect(String key,String orderId,long amount) {
+        try {
+            var current=restClient.get().uri("/v1/payments/{paymentKey}",key)
+                    .retrieve().body(TossPaymentResponse.class);
+            return classifyReview(key,orderId,amount,current);
+        } catch (RestClientResponseException ex) {
+            return ex.getStatusCode().value()==404 && "NOT_FOUND_PAYMENT".equals(providerCode(ex.getResponseBodyAsString()))
+                    ? Review.MISSING : Review.UNRESOLVED;
+        } catch (org.springframework.web.client.RestClientException ex) {
+            return Review.UNRESOLVED;
+        }
+    }
+
+    static Review classifyReview(String key,String orderId,long amount,TossPaymentResponse current) {
+        if (current==null || !key.equals(current.paymentKey()) || current.orderId()==null
+                || current.orderId().isBlank() || current.status()==null) return Review.UNRESOLVED;
+        if ("PARTIAL_CANCELED".equals(current.status())) return Review.UNRESOLVED;
+        if (!orderId.equals(current.orderId())) return Review.OTHER_ORDER;
+        if ("CANCELED".equals(current.status()) && Long.valueOf(0).equals(current.balanceAmount()))
+            return Review.FULLY_CANCELED;
+        if (("ABORTED".equals(current.status()) || "EXPIRED".equals(current.status()))
+                && current.approvedAt()==null) return Review.UNAPPROVED;
+        if ("DONE".equals(current.status()) && Long.valueOf(amount).equals(current.totalAmount())
+                && Long.valueOf(amount).equals(current.balanceAmount())) return Review.FULL_BALANCE;
+        return Review.UNRESOLVED;
+    }
+
+    @Override
     public PaymentGatewayResult cancel(CancelRequest request) {
         try {
             TossPaymentResponse response = restClient.post()

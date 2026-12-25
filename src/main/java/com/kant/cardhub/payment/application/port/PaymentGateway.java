@@ -8,6 +8,11 @@ public interface PaymentGateway {
 
     PaymentGatewayResult lookup(String paymentKey);
 
+    enum Review { MISSING, UNAPPROVED, OTHER_ORDER, FULLY_CANCELED, FULL_BALANCE, UNRESOLVED }
+
+    /** Read-only investigation. No confirm or cancellation request may be issued here. */
+    default Review inspect(String key,String orderId,long amount) { return Review.UNRESOLVED; }
+
     PaymentGatewayResult cancel(CancelRequest request);
 
     record ConfirmRequest(

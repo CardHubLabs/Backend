@@ -261,6 +261,24 @@ class ReleasePostgresTest {
         assertThat(draft(null)).isNotNull();
     }
 
+    @Autowired com.kant.cardhub.payment.application.PaymentReviewService paymentReview;
+
+    @Test
+    void confirmedRefundFailureRestoresOrderAndPermitsRetry() {
+        var order=draft(null);
+        pay(order);
+        UUID id=requests.cancelSale(seller,order.getId(),"재고 확인").getId();
+        for(int i=0;i<10;i++) {
+            refunds.prepare(id);
+            refunds.finalizeRefund(id,1,PaymentGateway.PaymentGatewayResult.unknown("TIMEOUT"));
+        }
+        assertThatThrownBy(()->paymentReview.refundFailure(buyer,id,1,10,"PG-01","거절")).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(()->paymentReview.refundFailure(admin,id,1,9,"PG-01","거절")).isInstanceOf(IllegalStateException.class);
+        paymentReview.refundFailure(admin,id,1,10,"PG-01","전액 승인 유지");
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("PAID");
+        assertThat(requests.cancelSale(seller,order.getId(),"재요청").getAttempt()).isEqualTo(2);
+    }
+
     private Order draft(UUID offer) {
         return orders.createSingle(buyer,listing,offer,"Seoul test address");
     }
@@ -367,12 +385,12 @@ class ReleasePostgresTest {
                 order.getTotalAmount(),"idem-"+order.getId());
         UUID id=payments.confirm(cmd).paymentId();
         db.update("update payments set manual_review_required=true,confirm_attempt_count=10,provider_code='NOT_FOUND_PAYMENT' where id=?",id);
-        assertThatThrownBy(()->finalization.confirmFailure(admin,id,10,"PG-100","미승인")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(()->finalization.confirmFailure(admin,id,10,"PG-100","미승인",PaymentGateway.Review.MISSING)).isInstanceOf(IllegalStateException.class);
         db.update("update orders set reservation_expires_at=now()-interval '1 hour' where id=?",order.getId());
-        assertThatThrownBy(()->finalization.confirmFailure(seller,id,10,"PG-100","미승인")).isInstanceOf(SecurityException.class);
-        assertThatThrownBy(()->finalization.confirmFailure(admin,id,9,"PG-100","미승인")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(()->finalization.confirmFailure(seller,id,10,"PG-100","미승인",PaymentGateway.Review.MISSING)).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(()->finalization.confirmFailure(admin,id,9,"PG-100","미승인",PaymentGateway.Review.MISSING)).isInstanceOf(IllegalStateException.class);
         assertThat(state("select status from listings where id=?",listing)).isEqualTo("RESERVED");
-        finalization.confirmFailure(admin,id,10,"PG-100","미승인 확인");
+        finalization.confirmFailure(admin,id,10,"PG-100","미승인 확인",PaymentGateway.Review.MISSING);
         assertThat(state("select status from listings where id=?",listing)).isEqualTo("ACTIVE");
         assertThat(state("select status from payments where id=?",id)).isEqualTo("FAILED");
         assertThat(state("select action from admin_audit_logs where target_id=?",id)).isEqualTo("PAYMENT_FAILURE_VERIFIED");

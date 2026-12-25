@@ -54,6 +54,19 @@ public class Refund {
     public int getAttempt() { return attempt; }
     public String getDecisionReason() { return decisionReason; }
 
+    public void confirmNotRefunded(int expectedAttempt,int count,String reason, Instant now) {
+        boolean stale=status==RefundStatus.PROCESSING && !updatedAt.isAfter(now.minusSeconds(120));
+        if (!manualReviewRequired || attempt!=expectedAttempt || count!=processingCount
+                || (status!=RefundStatus.UNKNOWN && !stale)) {
+            throw new IllegalStateException("환불 시도와 최신 상태를 다시 확인해 주세요.");
+        }
+        status=RefundStatus.FAILED;
+        providerCode="MANUAL_REFUND_REJECTED";
+        manualReviewRequired=false;
+        decisionReason=reason;
+        updatedAt=now;
+    }
+
     public void reject(String reason, Instant now) {
         if (status != RefundStatus.REQUESTED) throw new IllegalStateException("이미 처리 중인 환불입니다.");
         status = RefundStatus.FAILED;

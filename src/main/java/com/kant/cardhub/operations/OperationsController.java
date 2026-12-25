@@ -24,7 +24,7 @@ public class OperationsController {
     private final MarketAudit audit;
     private final RefundRequestService refunds;
     private final RefundProcessingService processor;
-    private final com.kant.cardhub.payment.application.PaymentFinalizationService paymentResults;
+    private final com.kant.cardhub.payment.application.PaymentReviewService paymentResults;
 
     public record FailureReview(@NotBlank @Size(max=300) String reason,
                                 @NotBlank @Size(max=120) String providerReference,
@@ -33,7 +33,17 @@ public class OperationsController {
     @PostMapping("/admin/payments/{id}/confirm-failure")
     public ApiResponse<Void> confirmFailure(@CurrentUserId UUID actor,@PathVariable UUID id,
                                             @RequestBody @Valid FailureReview input) {
-        paymentResults.confirmFailure(actor,id,input.attempt(),input.providerReference(),input.reason());
+        paymentResults.paymentFailure(actor,id,input.attempt(),input.providerReference(),input.reason());
+        return ApiResponse.empty();
+    }
+
+    public record RefundFailureReview(@NotBlank @Size(max=300) String reason,
+            @NotBlank @Size(max=120) String providerReference, @jakarta.validation.constraints.Positive int attempt, @jakarta.validation.constraints.Positive int processingCount) {}
+
+    @PostMapping("/admin/refunds/{id}/confirm-failure")
+    public ApiResponse<Void> refundFailure(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                           @RequestBody @Valid RefundFailureReview input) {
+        paymentResults.refundFailure(actor,id,input.attempt(),input.processingCount(),input.providerReference(),input.reason());
         return ApiResponse.empty();
     }
 
