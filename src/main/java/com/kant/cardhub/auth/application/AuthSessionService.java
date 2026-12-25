@@ -52,6 +52,7 @@ public class AuthSessionService {
         AuthSession current = sessionRepository.findByRefreshTokenHashForUpdate(TokenHash.sha256(rawRefreshToken))
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
         if (current.revoked()) {
+            if (!current.rotated()) throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
             if (current.concurrentRotation(now, userAgent, remoteAddress == null ? null : TokenHash.sha256(remoteAddress))) {
                 throw new BusinessException(ErrorCode.CONFLICT, "다른 창에서 로그인 정보를 갱신 중입니다.");
             }

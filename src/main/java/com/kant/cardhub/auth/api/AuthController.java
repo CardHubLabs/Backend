@@ -61,11 +61,18 @@ public class AuthController {
             HttpServletRequest request,
             HttpServletResponse response
     ) {
-        AuthTokens tokens = authSessionService.reissue(
-                authCookieService.readRefreshToken(request),
-                request.getHeader("User-Agent"),
-                request.getRemoteAddr()
-        );
+        AuthTokens tokens;
+        try {
+            tokens = authSessionService.reissue(authCookieService.readRefreshToken(request),
+                    request.getHeader("User-Agent"), request.getRemoteAddr());
+        } catch (com.kant.cardhub.common.error.BusinessException ex) {
+            // A concurrent tab can be writing the replacement cookie during a 409.
+            switch (ex.errorCode()) {
+                case INVALID_REFRESH_TOKEN, REFRESH_TOKEN_REUSED -> authCookieService.clear(response);
+                default -> { }
+            }
+            throw ex;
+        }
         authCookieService.write(response, tokens.refreshToken());
         return ApiResponse.success(TokenResponse.from(tokens));
     }

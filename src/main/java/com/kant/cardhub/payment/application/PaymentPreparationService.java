@@ -54,6 +54,8 @@ public class PaymentPreparationService {
         if (!order.getOrderNo().equals(command.tossOrderId())) {
             throw new IllegalArgumentException("tossOrderId must match the server-issued orderNo");
         }
+        order.requireBuyer(command.buyerId());
+        if (orderRepository.hasIneligibleItems(order.getId())) throw new BusinessException(ErrorCode.SELLER_NOT_READY);
         order.beginPayment(command.buyerId(), command.amount(), clock.instant());
         Payment payment = Payment.prepare(
                 order.getId(), command.buyerId(), command.idempotencyKey(), command.paymentKey(),

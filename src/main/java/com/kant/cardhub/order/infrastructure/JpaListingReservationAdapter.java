@@ -88,7 +88,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
                           from listings l
                           join card_variants cv on cv.id = l.card_variant_id
                           join cards c on c.id = cv.card_id
-                         where l.id in (:listingIds)
+                         where l.id in (:listingIds) and l.id in (select id from available_listings)
                          order by l.id
                          for update of l
                         """)
@@ -117,7 +117,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
             ));
         }
         if (byId.size() != listingIds.size()) {
-            throw new IllegalArgumentException("One or more listings do not exist");
+            throw new BusinessException(ErrorCode.SELLER_NOT_READY);
         }
         List<ListingSnapshot> ordered = new ArrayList<>(listingIds.size());
         listingIds.forEach(id -> ordered.add(byId.get(id)));
@@ -146,7 +146,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
     public void releaseOwned(List<UUID> listingIds, UUID orderId) {
         entityManager.createNativeQuery("""
                         update listings
-                           set status = CASE WHEN moderation_status = 'BLOCKED' THEN 'HIDDEN' ELSE 'ACTIVE' END,
+                           set status = CASE WHEN id IN (select id from eligible_listings) THEN 'ACTIVE' ELSE 'HIDDEN' END,
                                reservation_order_id = null,
                                reservation_expires_at = null, version = version + 1
                          where id in (:listingIds) and status = 'RESERVED'
@@ -188,7 +188,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
     public void reactivateSold(List<UUID> listingIds) {
         entityManager.createNativeQuery("""
                         update listings
-                           set status = CASE WHEN moderation_status = 'BLOCKED' THEN 'HIDDEN' ELSE 'ACTIVE' END,
+                           set status = CASE WHEN id IN (select id from eligible_listings) THEN 'ACTIVE' ELSE 'HIDDEN' END,
                                reservation_order_id = null,
                                reservation_expires_at = null, version = version + 1
                          where id in (:listingIds) and status = 'SOLD'

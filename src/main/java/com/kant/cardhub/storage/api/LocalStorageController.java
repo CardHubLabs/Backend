@@ -39,7 +39,12 @@ public class LocalStorageController {
 
     @GetMapping("/api/v1/listings/assets")
     public ResponseEntity<byte[]> download(@RequestParam String key) {
-        LocalObjectStorageAdapter.LocalStoredObject object = storage.get(key);
+        LocalObjectStorageAdapter.LocalStoredObject object;
+        try {
+            object = storage.get(key);
+        } catch (IllegalStateException missing) {
+            return ResponseEntity.notFound().build();
+        }
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(object.contentType()))
                 .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePublic())

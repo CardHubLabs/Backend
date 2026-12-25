@@ -14,7 +14,7 @@ import java.util.UUID;
 public interface CardRepository extends JpaRepository<Card, UUID> {
 
     String PUBLIC_ASK = """
-            exists (select u.id from User u where u.id=l.sellerId and not u.shopPaused and u.status=com.kant.cardhub.user.domain.UserStatus.ACTIVE)
+            exists (select a.id from AvailableListing a where a.id=l.id)
             and l.status = com.kant.cardhub.listing.domain.ListingStatus.ACTIVE
             and l.moderationStatus = com.kant.cardhub.listing.domain.ListingModerationStatus.CLEAR
             """;

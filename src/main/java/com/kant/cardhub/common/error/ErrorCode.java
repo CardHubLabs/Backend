@@ -32,6 +32,7 @@ public enum ErrorCode {
     OFFER_INVALID_STATE(HttpStatus.CONFLICT, "현재 제안 상태에서는 처리할 수 없습니다."),
     OFFER_FORBIDDEN(HttpStatus.FORBIDDEN, "제안을 처리할 권한이 없습니다."),
 
+    SELLER_NOT_READY(HttpStatus.UNPROCESSABLE_CONTENT, "현재 구매할 수 없는 매물 또는 판매자입니다."),
     ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
     ORDER_INVALID_STATE(HttpStatus.CONFLICT, "현재 주문 상태에서는 처리할 수 없습니다."),
     MIXED_SELLER_ORDER(HttpStatus.UNPROCESSABLE_CONTENT, "동일 판매자의 매물만 함께 주문할 수 있습니다."),

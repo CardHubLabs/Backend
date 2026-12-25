@@ -46,7 +46,7 @@ public class CartService {
         activeUserLock.requireActive(userId);
         Listing listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
-        if (!listing.isReservable() || listingRepository.paused(listing.getSellerId())) {
+        if (!listing.isReservable() || listingRepository.unavailable(listing.getId())) {
             throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
         }
         if (listing.isOwnedBy(userId)) {
@@ -110,7 +110,7 @@ public class CartService {
         return new CartView.Item(
                 item.getId(), listing.getId(), listing.getSellerId(), listing.getCardVariantId(),
                 listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
-                listing.isReservable() && !listingRepository.paused(listing.getSellerId()), item.getCreatedAt()
+                listing.isReservable() && !listingRepository.unavailable(listing.getId()), item.getCreatedAt()
         );
     }
 }

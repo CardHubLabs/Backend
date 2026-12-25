@@ -22,6 +22,9 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
     @Query("select u.shopPaused from User u where u.id=:seller")
     boolean paused(UUID seller);
 
+    @Query(value="select not exists(select 1 from available_listings where id=:id)",nativeQuery=true)
+    boolean unavailable(UUID id);
+
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically=true)
     @Query(value="""
         insert into paused_listing_events(listing_id,previous_price) values(:id,:previous)
@@ -37,7 +40,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
         FROM listings l WHERE l.grading_company=:company AND l.grading_cert_number=:number AND l.id<>:excluded
          AND (l.status IN ('ACTIVE','RESERVED','HIDDEN') OR (l.status='SOLD' AND EXISTS (
              SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id
-             WHERE i.listing_id=l.id AND o.status NOT IN ('CONFIRMED','REFUNDED','CANCELED'))))
+             WHERE i.listing_id=l.id AND o.status NOT IN ('CONFIRMED','REFUNDED','CANCELLED'))))
         """;
     @Query(value="SELECT EXISTS(SELECT 1 "+ OPEN_CERT +" AND l.seller_id=:seller)",nativeQuery=true)
     boolean certificateListed(String company, String number, UUID excluded, UUID seller);
@@ -66,7 +69,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
     String PUBLIC_SEARCH = """
             from Listing l where l.status = :status
               and l.moderationStatus = :moderationStatus
-              and exists (select u.id from User u where u.id=l.sellerId and not u.shopPaused and u.status=com.kant.cardhub.user.domain.UserStatus.ACTIVE)
+              and exists (select a.id from AvailableListing a where a.id=l.id)
               and (:cardVariantId is null or l.cardVariantId = :cardVariantId)
               and (:minPrice is null or l.price >= :minPrice)
               and (:maxPrice is null or l.price <= :maxPrice)

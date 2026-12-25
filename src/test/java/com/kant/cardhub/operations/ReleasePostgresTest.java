@@ -228,6 +228,7 @@ class ReleasePostgresTest {
             values(?,?,'40000000-0000-0000-0000-000000000001','NEAR_MINT',10000,3000,'ACTIVE',0,now(),now())
             """,listing,seller);
         assertThatThrownBy(() -> draft(null)).isInstanceOf(BusinessException.class);
+        assertThat(db.queryForObject("select count(*) from available_listings where id=?",Long.class,listing)).isZero();
         var evidence = sellers.inspect(admin,seller,"본인 확인");
         assertThat(evidence.number()).isEqualTo("1234567890");
         assertThat(db.queryForObject("select account_ciphertext from payout_accounts where seller_id=?",String.class,seller))
@@ -235,6 +236,16 @@ class ReleasePostgresTest {
         var review = new SellerService.Review(profile.verificationId(),profile.accountId(),true,true,"QA-TEST");
         assertThatThrownBy(() -> sellers.verify(seller,seller,review)).isInstanceOf(BusinessException.class);
         assertThat(sellers.verify(admin,seller,review).ready()).isTrue();
+    }
+
+    @Test
+    void unavailableListingCannotBeSoldAfterApprovalIsWithdrawn() {
+        assertThat(db.queryForObject("select count(*) from available_listings where id=?",Long.class,listing)).isOne();
+        var order=draft(null);
+        db.update("update payout_accounts set verified_at=null where seller_id=?",seller);
+        assertThatThrownBy(()->pay(order)).isInstanceOf(BusinessException.class);
+        orders.cancel(buyer,order.getId());
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("HIDDEN");
     }
 
     private Order draft(UUID offer) {

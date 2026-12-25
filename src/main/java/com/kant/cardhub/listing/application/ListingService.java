@@ -116,7 +116,7 @@ public class ListingService {
     public ListingView.Detail detail(UUID listingId) {
         Listing listing = find(listingId);
         if (listing.isBlocked()
-                || (listing.getStatus()==ListingStatus.ACTIVE && listingRepository.paused(listing.getSellerId()))
+                || (listing.getStatus()==ListingStatus.ACTIVE && listingRepository.unavailable(listing.getId()))
                 || listing.getStatus() == ListingStatus.DELETED
                 || listing.getStatus() == ListingStatus.HIDDEN) {
             throw new BusinessException(ErrorCode.LISTING_NOT_FOUND);
@@ -270,7 +270,7 @@ public class ListingService {
 
     public Listing requirePurchasable(UUID listingId) {
         Listing listing = find(listingId);
-        if (!listing.isReservable()) {
+        if (!listing.isReservable() || listingRepository.unavailable(listingId)) {
             throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
         }
         return listing;

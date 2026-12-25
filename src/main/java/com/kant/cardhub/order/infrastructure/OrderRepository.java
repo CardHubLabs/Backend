@@ -16,6 +16,13 @@ import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
 
+    @Query(value="""
+            select exists(select 1 from order_items i join listings l on l.id=i.listing_id
+              where i.order_id=:id and (l.status<>'RESERVED' or l.reservation_order_id is distinct from i.order_id
+                or not exists(select 1 from eligible_listings e where e.id=l.id)))
+            """,nativeQuery=true)
+    boolean hasIneligibleItems(UUID id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from CommerceOrder o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") UUID id);

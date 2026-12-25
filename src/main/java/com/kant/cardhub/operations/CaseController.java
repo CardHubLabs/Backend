@@ -38,9 +38,37 @@ public class CaseController {
                    l.status,other.status as other_status
             from certificate_reviews r join listings l on l.id=r.listing_id
             join listings other on other.id=r.other_listing_id
-            where l.grading_company=other.grading_company and l.grading_cert_number=other.grading_cert_number
+            where r.reviewed_at is null and l.grading_company=other.grading_company and l.grading_cert_number=other.grading_cert_number
             order by r.created_at desc,r.listing_id,r.other_listing_id limit 50 offset ?
             """,Math.max(0L,page)*50));
+    }
+
+    public record ReviewReason(@NotBlank @Size(max=500) String reason) {}
+
+    @Transactional
+    @PostMapping("/admin/certificate-reviews/{id}/{other}/complete")
+    public ApiResponse<Void> completeReview(@CurrentUserId UUID actor, @PathVariable UUID id,
+            @PathVariable UUID other, @Valid @RequestBody ReviewReason input) {
+        MarketAudit.changed(db.update("""
+            update certificate_reviews r set reviewed_by=?,reviewed_at=now(),reason=?
+            from listings a, listings b where r.listing_id=? and r.other_listing_id=?
+              and a.id=r.listing_id and b.id=r.other_listing_id and r.reviewed_at is null
+              and a.grading_company=b.grading_company and a.grading_cert_number=b.grading_cert_number
+              and ? not in (a.seller_id,b.seller_id)
+            """,actor,input.reason(),id,other,actor));
+        audit.record(actor,"CERTIFICATE_REVIEW",id,input.reason());
+        return ApiResponse.empty();
+    }
+
+    @GetMapping("/admin/listings/{id}")
+    public ApiResponse<Map<String,Object>> listing(@PathVariable UUID id) {
+        var row=db.queryForList("""
+            select l.id,l.seller_id,l.card_variant_id,l.status,l.moderation_status,l.price,l.shipping_fee,
+                l.grading_company,l.grading_grade,l.grading_cert_number,c.name,c.card_number,v.language,
+                v.print_type,v.version_type,l.description
+            from listings l join card_variants v on v.id=l.card_variant_id join cards c on c.id=v.card_id where l.id=?
+            """,id).stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.LISTING_NOT_FOUND));
+        return ApiResponse.success(row);
     }
 
     record Ticket(UUID id, UUID owner, UUID seller, UUID order, boolean open, boolean admin) {}

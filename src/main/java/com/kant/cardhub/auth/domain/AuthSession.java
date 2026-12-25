@@ -94,6 +94,8 @@ public class AuthSession {
                 && ipHash != null && ipHash.equals(addressHash);
     }
 
+    public boolean rotated() { return replacedBySessionId != null; }
+
     public boolean revoked() {
         return revokedAt != null;
     }
