@@ -144,8 +144,10 @@ public class OperationsController {
     }
 
     @GetMapping("/admin/settlements")
-    public ApiResponse<List<Map<String,Object>>> ledger(@RequestParam(defaultValue="0") int page) {
-        return ApiResponse.success(settlements.list(null,page));
+    public ApiResponse<List<Map<String,Object>>> ledger(@RequestParam(defaultValue="0") int page,
+            @RequestParam(required=false) List<String> status,@RequestParam(defaultValue="newest") String sort) {
+        if(!List.of("oldest","newest").contains(sort)) throw new IllegalArgumentException("정렬을 확인해 주세요.");
+        return ApiResponse.success(settlements.list(null,page,status==null?List.of():status,sort.equals("oldest")));
     }
 
     @GetMapping("/admin/settlements/{id}/history")

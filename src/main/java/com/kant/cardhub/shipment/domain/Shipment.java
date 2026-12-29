@@ -96,8 +96,8 @@ public class Shipment {
 
     public void updateTracking(UUID actorId, String carrierCode, String trackingNumber, Instant now) {
         requireSeller(actorId);
-        if (status == ShipmentStatus.DELIVERED) {
-            throw new IllegalStateException("Delivered shipment cannot be edited");
+        if (status == ShipmentStatus.DELIVERED || status == ShipmentStatus.EXCEPTION) {
+            throw new IllegalStateException("배송 예외는 운영자에게 문의해 주세요.");
         }
         validateTracking(carrierCode, trackingNumber);
         this.carrierCode = carrierCode.trim();

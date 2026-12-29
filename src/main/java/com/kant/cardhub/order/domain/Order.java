@@ -95,6 +95,24 @@ public class Order {
 
     @Column(name="unpaid_ended_at")
     private Instant unpaidEndedAt;
+    @Column(name="unpaid_cause",length=40)
+    private String unpaidCause;
+
+    public void markBlocked(String cause) {
+        if (status == OrderStatus.PAYMENT_PENDING) unpaidCause = cause;
+    }
+
+    private void unpaid(Instant at, String cause) {
+        if (unpaidCause == null) {
+            unpaidCause = cause;
+            unpaidEndedAt = at;
+        }
+    }
+
+    public void invalidProviderKey(Instant now) {
+        requireStatus(OrderStatus.CANCELLED);
+        unpaid(now,"INVALID_PAYMENT_KEY");
+    }
 
     @Column(name = "shipping_address_ciphertext", nullable = false, columnDefinition = "text")
     private String shippingAddressCiphertext;
@@ -215,7 +233,7 @@ public class Order {
     public void cancelByBuyer(UUID actorId, Instant now) {
         requireBuyer(actorId);
         cancelPending(now);
-        unpaidEndedAt = now;
+        unpaid(now,"BUYER_CANCELLED");
     }
 
     public void cancelExpired(Instant now) {
@@ -223,7 +241,7 @@ public class Order {
         if (paymentInFlight || now.isBefore(reservationExpiresAt)) {
             throw new IllegalStateException("Order cannot be expired");
         }
-        unpaidEndedAt = reservationExpiresAt;
+        unpaid(reservationExpiresAt,"BUYER_EXPIRED");
         status = OrderStatus.CANCELLED;
         touch(now);
     }

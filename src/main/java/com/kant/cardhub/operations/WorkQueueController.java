@@ -17,8 +17,9 @@ public class WorkQueueController {
     private final JdbcTemplate db;
     private final MarketAudit audit;
 
-    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING }
-    public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page) {}
+    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION }
+    public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page,List<Worker> workers) {}
+    public record Worker(String name,java.time.Instant lastRanAt,int failed,int processed,int expectedEverySeconds,boolean stale) {}
 
     private static final String WORK = """
         select 'UNSHIPPED' as kind,id,id as order_id,ship_by as since from orders
@@ -36,6 +37,10 @@ public class WorkQueueController {
             where status='OPEN' and last_author_role<>'ADMIN'
         union all select 'RISK',r.order_id,r.order_id,r.opened_at from order_risk_reviews r
             join orders o on o.id=r.order_id where resolved_at is null and o.status not in ('REFUNDED','CANCELLED')
+        union all select 'DELIVERY_EXCEPTION',s.id,s.order_id,s.updated_at from shipments s join orders o on o.id=s.order_id
+            where s.status='EXCEPTION' and o.status='SHIPPED'
+        union all select 'WATCH',order_id,order_id,created_at from trade_watch where reviewed_at is null
+        union all select 'PAYOUT',id,order_id,created_at from settlements where status='SCHEDULED' and claimed_by is null
         union all select 'FREIGHT',id,null,created_at from listings where shipping_fee>50000 and status<>'DELETED'
         union all select 'PRINTING',id,null,updated_at from cards where detail_status='REVIEW'
         """;
@@ -48,9 +53,25 @@ public class WorkQueueController {
         db.query("select kind,count(*) from ("+WORK+") w group by kind",rs->{
             counts.put(rs.getString(1),rs.getLong(2));
         });
-        var rows=db.queryForList("select * from ("+WORK+") w where (?::text is null or kind=?) order by since,kind,id limit 50 offset ?",
+        var rows=db.queryForList("select w.*,case when w.kind='WATCH' then t.reasons end as reasons from ("+WORK+") w left join trade_watch t on w.order_id=t.order_id where (?::text is null or kind=?) order by since,kind,id limit 50 offset ?",
                 kind==null?null:kind.name(),kind==null?null:kind.name(),MarketAudit.offset(page));
-        return ApiResponse.success(new Queue(counts,rows,page));
+        return ApiResponse.success(new Queue(counts,rows,page,db.query("""
+                select *,last_ran_at is null or last_ran_at<now()-interval '1 second'*3*expected_seconds stale
+                from worker_health order by name
+                """,(r,n)->new Worker(r.getString("name"),r.getObject("last_ran_at",java.time.OffsetDateTime.class)==null?
+                null:r.getTimestamp("last_ran_at").toInstant(),r.getInt("failed"),r.getInt("processed"),r.getInt("expected_seconds"),r.getBoolean("stale")))));
+    }
+
+    @PostMapping("/orders/{id}/watch-review")
+    @Transactional
+    public ApiResponse<Void> reviewWatch(@CurrentUserId UUID actor,@PathVariable UUID id,
+                                         @Valid @RequestBody OperationsController.Reason input) {
+        MarketAudit.changed(db.update("""
+            update trade_watch t set reviewed_at=now(),reviewed_by=?,decision=? from orders o
+            where t.order_id=o.id and o.id=? and t.reviewed_at is null and ? not in (o.seller_id,o.buyer_id)
+            """,actor,input.reason(),id,actor));
+        audit.record(actor,"WATCH_REVIEW",id,input.reason());
+        return ApiResponse.empty();
     }
 
     @PostMapping("/orders/{id}/risk-review")

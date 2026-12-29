@@ -154,7 +154,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
     public void releaseOwned(List<UUID> listingIds, UUID orderId) {
         entityManager.createNativeQuery("""
                         update listings
-                           set status = CASE WHEN id IN (select id from eligible_listings) THEN 'ACTIVE' ELSE 'HIDDEN' END,
+                           set status = CASE WHEN id IN (select id from relistable) THEN 'ACTIVE' ELSE 'HIDDEN' END,
                                reservation_order_id = null,
                                reservation_expires_at = null, version = version + 1
                          where id in (:listingIds) and status = 'RESERVED'
@@ -196,7 +196,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
     public void reactivateSold(List<UUID> listingIds) {
         entityManager.createNativeQuery("""
                         update listings
-                           set status = CASE WHEN id IN (select id from eligible_listings) THEN 'ACTIVE' ELSE 'HIDDEN' END,
+                           set status = CASE WHEN id IN (select id from relistable) THEN 'ACTIVE' ELSE 'HIDDEN' END,
                                reservation_order_id = null,
                                reservation_expires_at = null, version = version + 1
                          where id in (:listingIds) and status = 'SOLD'

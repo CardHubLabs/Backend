@@ -189,6 +189,8 @@ public class OrderApplicationService {
         Order order = lock(orderId);
         order.requireBuyer(buyerId);
         if (order.isPaymentInFlight()) throw new BusinessException(ErrorCode.PAYMENT_IN_PROGRESS);
+        if (checkout.blocked()) order.markBlocked("CHECKOUT_DISABLED");
+        else if(orderRepository.hasIneligibleItems(orderId)) order.markBlocked("SELLER_NOT_READY");
         order.cancelByBuyer(buyerId, clock.instant());
         listingReservationPort.releaseOwned(listingIds(order), order.getId());
     }

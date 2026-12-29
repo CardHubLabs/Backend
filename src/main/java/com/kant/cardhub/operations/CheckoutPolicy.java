@@ -18,6 +18,8 @@ public class CheckoutPolicy {
         this.open = checkout && pgApproved && manualApproved && offersVerified;
     }
 
+    public boolean blocked() { return !open; }
+
     public void requireOpen() {
         if (!open) throw new BusinessException(ErrorCode.CHECKOUT_DISABLED);
     }

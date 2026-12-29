@@ -58,7 +58,8 @@ class OrderExpiryServiceTest {
 
     private OrderExpiryService service(OrderRepository orderRepository, ListingReservationPort listings) {
         return new OrderExpiryService(
-                orderRepository, listings, Clock.fixed(EXPIRED_AT, ZoneOffset.UTC));
+                orderRepository, listings, Clock.fixed(EXPIRED_AT, ZoneOffset.UTC),
+                new com.kant.cardhub.operations.CheckoutPolicy(true,true,true,true));
     }
 
     private Order order() {

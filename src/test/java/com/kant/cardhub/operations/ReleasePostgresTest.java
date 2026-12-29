@@ -333,6 +333,19 @@ class ReleasePostgresTest {
     @Autowired WorkQueueController workQueue;
 
     @Test
+    void suspendedSellerCanReceiveOnlyAnIndividuallyReleasedPayout() {
+        var order=draft(null);
+        var payout=confirm(order);
+        adminService.suspendUser(admin,seller);
+        assertThatThrownBy(()->settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"no review"))
+            .isInstanceOf(BusinessException.class);
+        workQueue.resolve(admin,order.getId(),new OperationsController.Reason("거래 확인"));
+        settlements.change(admin,payout,SettlementService.Action.RELEASE,null,"본인 및 계좌 확인");
+        settlements.change(admin,payout,SettlementService.Action.CLAIM,null,null);
+        assertThat(state("select status from users where id=?",seller)).isEqualTo("SUSPENDED");
+    }
+
+    @Test
     void suspensionFreezesPayoutUntilBothReviewsComplete() {
         var order=draft(null);
         UUID payout=confirm(order);

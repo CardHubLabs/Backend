@@ -126,7 +126,10 @@ public class PaymentFinalizationService {
                 || reference==null || reference.isBlank() || reason==null || reason.isBlank())
             throw new IllegalStateException("예약 만료, 결제사 확인과 수동 검토 대상 여부를 확인해 주세요.");
         audit.record(actor,"PAYMENT_FAILURE_VERIFIED",id,observed+" #"+attempt+" "+reference+" / "+reason);
-        failAndRelease(payment,order,"MANUAL_PROVIDER_FAILURE",clock.instant());
+        var now=clock.instant();
+        failAndRelease(payment,order,"MANUAL_PROVIDER_FAILURE",now);
+        if(observed==PaymentGateway.Review.MISSING || observed==PaymentGateway.Review.OTHER_ORDER)
+            order.invalidProviderKey(now);
     }
 
     private void failAndRelease(Payment payment,Order order,String code,Instant now) {

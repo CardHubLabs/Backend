@@ -33,12 +33,31 @@ public class ShipmentTrackingService {
         this.clock = clock;
     }
 
+    @org.springframework.beans.factory.annotation.Value("${cardhub.worker.tracking-limit-per-minute:100}")
+    private int budget=100;
+
+    private final java.util.Map<String,ShipmentTrackingPort.TrackingResult> cache=new java.util.HashMap<>();
+    private long minute;
+    private int used;
+
+    private synchronized ShipmentTrackingPort.TrackingResult lookup(Shipment shipment) {
+        long now=clock.instant().getEpochSecond()/60;
+        if(minute!=now){ minute=now; used=0; cache.clear(); }
+        String key=shipment.getCarrierCode()+":"+shipment.getTrackingNumber();
+        if(cache.containsKey(key)) return cache.get(key);
+        if(used>=budget) return null;
+        used++;
+        var result=trackingPort.track(shipment.getCarrierCode(),shipment.getTrackingNumber());
+        cache.put(key,result);
+        return result;
+    }
+
     public void poll(UUID shipmentId) {
         Shipment shipment = shipmentRepository.findById(shipmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found: " + shipmentId));
         try {
-            ShipmentTrackingPort.TrackingResult result = trackingPort.track(
-                    shipment.getCarrierCode(), shipment.getTrackingNumber());
+            var result=lookup(shipment);
+            if(result==null) return;
             finalizer.apply(shipmentId, result);
         } catch (RuntimeException exception) {
             finalizer.recordFailure(shipmentId);

@@ -59,13 +59,17 @@ public class SettlementService {
     }
 
     public List<Map<String,Object>> list(UUID seller, int page) {
+        return list(seller,page,List.of(),false);
+    }
+    public List<Map<String,Object>> list(UUID seller,int page,List<String> states,boolean oldest) {
         return db.queryForList("""
             select s.id,s.order_id,s.seller_id,s.account_id,s.goods,s.shipping,s.fee,s.amount,s.status,
                    case when ?::uuid is null then s.claimed_by end as claimed_by,s.claimed_at,
                    s.paid_at,s.created_at,o.order_no,a.bank,a.last_four from settlements s join orders o on o.id=s.order_id
             left join payout_accounts a on a.id=s.account_id
-            where (?::uuid is null or s.seller_id=?) order by s.created_at desc,s.id limit 50 offset ?
-            """,seller,seller,seller,MarketAudit.offset(page));
+            where (?::uuid is null or s.seller_id=?) and (?='' or s.status=any(string_to_array(?,',')))
+            order by case when ? then s.created_at end asc,s.created_at desc,s.id limit 50 offset ?
+            """,seller,seller,seller,String.join(",",states),String.join(",",states),oldest,MarketAudit.offset(page));
     }
 
     public List<Map<String,Object>> history(UUID id) {
@@ -75,15 +79,22 @@ public class SettlementService {
     // Always lock the order before its settlement. Refunds, disputes and receipts share the same ordering.
     @Transactional
     public void change(UUID actor, UUID id, Action action, Receipt receipt, String reason) {
+        change(actor,id,action,receipt,reason,null);
+    }
+
+    void change(UUID actor,UUID id,Action action,Receipt receipt,String reason,UUID batch) {
         var orders = db.queryForList("select order_id from settlements where id=?",UUID.class,id);
         if (orders.isEmpty()) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         UUID orderId = orders.getFirst();
         String status = db.queryForObject("select status from orders where id=? for update",String.class,orderId);
         Entry s = lock(orderId).orElseThrow();
-        if (actor.equals(s.seller())) throw new BusinessException(ErrorCode.FORBIDDEN);
+        if (actor.equals(s.seller()) || Boolean.TRUE.equals(db.queryForObject("select buyer_id=? from orders where id=?",Boolean.class,actor,orderId)))
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        if (batch==null && action!=Action.HOLD && action!=Action.RECOVER && Boolean.TRUE.equals(db.queryForObject(
+            "select exists(select 1 from payout_allocations where settlement_id=? and active)",Boolean.class,id))) throw conflict();
         boolean paid = action == Action.PAY || action == Action.RECORD_TRANSFER;
         if (paid || action == Action.RECOVER) {
-            if (receipt==null || receipt.amount()!=s.amount() || !receipt.accountId().equals(s.account())) throw conflict();
+            if (receipt==null || batch==null && receipt.reference().startsWith("allocation:") || receipt.amount()!=s.amount() || !receipt.accountId().equals(s.account())) throw conflict();
             if (paid && s.state().equals("PAID") && receipt.reference().equals(s.receipt())) return;
         }
         if (action == Action.CLAIM || action == Action.RELEASE || action == Action.PAY) {
@@ -97,7 +108,17 @@ public class SettlementService {
             if (Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from provider_differences where order_id=?)",
                     Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"PG 거래 내역과 일치하지 않아 정산할 수 없습니다.");
             if (!"CONFIRMED".equals(status)) throw conflict();
-            sellers.requireReady(s.seller());
+            if(!sellers.profile(s.seller()).ready()) {
+                boolean verified=Boolean.TRUE.equals(db.queryForObject("""
+                    select exists(select 1 from settlements s join users u on u.id=s.seller_id
+                     join seller_profiles p on p.user_id=u.id join payout_accounts a on a.seller_id=u.id
+                     join order_risk_reviews r on r.order_id=s.order_id
+                     where s.id=? and u.status='SUSPENDED' and p.verified_at is not null and a.verified_at is not null
+                     and a.retired_at is null and r.resolved_at is not null and r.reviewed_by is not null
+                     and (? or (s.release_verification_id=p.verification_id and s.account_id=a.id)))
+                    """,Boolean.class,id,action==Action.RELEASE));
+                if(!verified) throw conflict();
+            }
         }
         String ref = receipt == null ? null : receipt.reference();
         switch (action) {
@@ -123,7 +144,8 @@ public class SettlementService {
             }
             case RELEASE -> {
                 if (!s.state().equals("HELD") || s.claimant()!=null || reason==null || reason.isBlank()) throw conflict();
-                db.update("update settlements set account_id=? where id=?",sellers.profile(s.seller()).accountId(),id);
+                var verified=sellers.profile(s.seller());
+                db.update("update settlements set account_id=?,release_verification_id=? where id=?",verified.accountId(),verified.verificationId(),id);
                 update(id,"SCHEDULED");
             }
             case PAY -> {
@@ -146,11 +168,18 @@ public class SettlementService {
     public void reviewRisk(UUID actor,UUID seller,UUID listing) {
         var affected=db.queryForList("""
             select o.id from orders o where o.seller_id=? and o.status not in ('REFUNDED','CANCELLED')
+            and not exists(select 1 from settlements s where s.order_id=o.id and s.status in ('PAID','REVERSED','RECOVERY_REQUIRED','RECOVERED'))
             and (?::uuid is null or exists(select 1 from order_items i where i.order_id=o.id and i.listing_id=?))
             order by o.id for update
             """,UUID.class,seller,listing,listing);
         String cause=listing==null?"SELLER_SUSPENDED":"LISTING_BLOCKED";
         for (var id:affected) {
+            if(listing==null && Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from order_risk_reviews where order_id=? and cause='SELLER_SUSPENDED' and resolved_at is not null)
+                """,Boolean.class,id))) {
+                freeze(id,cause);
+                continue;
+            }
             db.update("""
                 insert into order_risk_reviews(order_id,cause,requested_by) values(?,?,?)
                 on conflict(order_id) do update set cause=excluded.cause,requested_by=excluded.requested_by,
@@ -161,6 +190,7 @@ public class SettlementService {
     }
 
     private void recordPayment(UUID id,String reference) {
+        if(!reference.startsWith("allocation:")) db.update("insert into transfer_receipts(reference,transfer_id) values (?,?)",reference,id);
         db.update("update settlements set paid_at=now(),payout_ref=?,claimed_by=null,claimed_at=null where id=?",reference,id);
         update(id,"PAID");
     }
@@ -218,8 +248,17 @@ public class SettlementService {
     }
 
     private void notice(Entry s) {
-        notifications.send(new NotificationCommand(s.seller(),NotificationType.SETTLEMENT,"정산 상태가 변경됐습니다.",
-                "판매 내역에서 확인해 주세요.","ORDER",s.order(),"settlement:"+UUID.randomUUID()));
+        String state=db.queryForObject("select status from settlements where id=?",String.class,s.id());
+        String title=switch(state) {
+            case "HELD" -> "정산 지급을 보류했습니다.";
+            case "SCHEDULED" -> "정산 보류가 해제됐습니다.";
+            case "PAID" -> "정산금 지급이 완료됐습니다.";
+            case "RECOVERY_REQUIRED" -> "환불로 정산금 회수가 필요합니다.";
+            case "RECOVERED" -> "정산금 회수가 완료됐습니다.";
+            default -> "환불로 지급이 취소됐습니다.";
+        };
+        notifications.send(new NotificationCommand(s.seller(),NotificationType.SETTLEMENT,title,
+                "주문 "+db.queryForObject("select order_no from orders where id=?",String.class,s.order())+" · "+s.amount()+"원","ORDER",s.order(),"settlement:"+UUID.randomUUID()));
     }
 
     private BusinessException conflict() {

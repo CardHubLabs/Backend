@@ -22,6 +22,8 @@ public class CommerceMaintenanceWorker {
     private static final Logger log = LoggerFactory.getLogger(CommerceMaintenanceWorker.class);
     private static final int BATCH_SIZE = 100;
 
+    private final org.springframework.jdbc.core.JdbcTemplate db;
+    private final org.springframework.core.env.Environment env;
     private final OrderExpiryService orderExpiryService;
     private final PaymentApplicationService paymentService;
     private final RefundProcessingService refundService;
@@ -30,6 +32,7 @@ public class CommerceMaintenanceWorker {
     private final ShippingCarrierCatalogSyncService carrierCatalogSyncService;
 
     public CommerceMaintenanceWorker(
+            org.springframework.jdbc.core.JdbcTemplate db,org.springframework.core.env.Environment env,
             OrderExpiryService orderExpiryService,
             PaymentApplicationService paymentService,
             RefundProcessingService refundService,
@@ -37,6 +40,8 @@ public class CommerceMaintenanceWorker {
             ShipmentAutoConfirmationService autoConfirmationService,
             ShippingCarrierCatalogSyncService carrierCatalogSyncService
     ) {
+        this.db=db;
+        this.env=env;
         this.orderExpiryService = orderExpiryService;
         this.paymentService = paymentService;
         this.refundService = refundService;
@@ -47,29 +52,29 @@ public class CommerceMaintenanceWorker {
 
     @Scheduled(fixedDelayString = "${cardhub.worker.order-expiry-delay:5000}")
     public void expireOrders() {
-        forEachSafely("order-expiry", orderExpiryService.findExpired(BATCH_SIZE), orderExpiryService::expireOne);
+        forEachSafely("order-expiry", () -> orderExpiryService.findExpired(BATCH_SIZE), orderExpiryService::expireOne);
     }
 
     @Scheduled(fixedDelayString = "${cardhub.worker.payment-reconcile-delay:30000}")
     public void reconcilePayments() {
-        forEachSafely("payment-reconcile", paymentService.findUnknown(BATCH_SIZE), paymentService::reconcile);
+        forEachSafely("payment-reconcile", () -> paymentService.findUnknown(BATCH_SIZE), paymentService::reconcile);
     }
 
     @Scheduled(fixedDelayString = "${cardhub.worker.refund-reconcile-delay:30000}")
     public void reconcileRefunds() {
-        forEachSafely("refund-reconcile", refundService.findRecoverable(BATCH_SIZE), refundService::recover);
+        forEachSafely("refund-reconcile", () -> refundService.findRecoverable(BATCH_SIZE), refundService::recover);
     }
 
     @Scheduled(fixedDelayString = "${cardhub.worker.shipment-tracking-delay:60000}")
     public void trackShipments() {
-        forEachSafely("shipment-track", trackingService.findDue(BATCH_SIZE), trackingService::poll);
+        forEachSafely("shipment-track", () -> trackingService.findDue(BATCH_SIZE), trackingService::poll);
     }
 
     @Scheduled(fixedDelayString = "${cardhub.worker.auto-confirm-delay:60000}")
     public void processAutoConfirmation() {
-        forEachSafely("auto-confirm-notice", autoConfirmationService.findNoticeDue(BATCH_SIZE),
+        forEachSafely("auto-confirm-notice", () -> autoConfirmationService.findNoticeDue(BATCH_SIZE),
                 autoConfirmationService::sendNotice);
-        forEachSafely("auto-confirm", autoConfirmationService.findAutoConfirmDue(BATCH_SIZE),
+        forEachSafely("auto-confirm", () -> autoConfirmationService.findAutoConfirmDue(BATCH_SIZE),
                 autoConfirmationService::autoConfirm);
     }
 
@@ -86,13 +91,30 @@ public class CommerceMaintenanceWorker {
         }
     }
 
-    private void forEachSafely(String task, Iterable<UUID> ids, Consumer<UUID> operation) {
-        for (UUID id : ids) {
-            try {
-                operation.accept(id);
-            } catch (RuntimeException failure) {
-                log.warn("Commerce worker task={} target={} failed", task, id, failure);
+    private void forEachSafely(String task, java.util.function.Supplier<Iterable<UUID>> load, Consumer<UUID> operation) {
+        int processed=0,failed=0;
+        try {
+            for(UUID id:load.get()) {
+                try { operation.accept(id); processed++; }
+                catch(RuntimeException failure) {
+                    failed++;
+                    log.warn("Commerce worker task={} target={} failed",task,id,failure);
+                }
             }
+        } catch(RuntimeException failure) {
+            failed++;
+            log.warn("Commerce worker task={} failed loading work",task,failure);
+        } finally {
+            String property=switch(task) {
+                case "auto-confirm-notice" -> "auto-confirm";
+                case "shipment-track" -> "shipment-tracking";
+                default -> task;
+            };
+            int fallback=task.equals("order-expiry")?5000:task.endsWith("reconcile")?30000:60000;
+            String delay=env.getProperty("cardhub.worker."+property+"-delay",Integer.toString(fallback));
+            var period=org.springframework.boot.convert.DurationStyle.detectAndParse(delay);
+            db.update("update worker_health set last_ran_at=now(),processed=?,failed=?,expected_seconds=? where name=?",
+                    processed,failed,Math.max(1,period.toSeconds()),task);
         }
     }
 }
