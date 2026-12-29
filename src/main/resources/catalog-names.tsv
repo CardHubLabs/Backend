@@ -15663,7 +15663,13 @@ EN	me01-073|hariyama	하리뭉
 EN	me01-109|yungoos	영구스
 EN	me01-145|houndstone	묘두기
 EN	me01-165|acerola's mischief	아세로라의 장난
+EN	me01-166|air balloon	풍선
+EN	me01-167|buddy-buddy poffin	절친 포핀
+EN	me01-169|lillie's determination	릴리에의 결심
+EN	me01-170|lt. surge's bargain	마티스의 거래
+EN	me01-173|night stretcher	밤의 들것
 EN	me01-175|rare candy	이상한사탕
+EN	me01-176|wally's compassion	민진의 헤아림
 EN	me01-177|mega venusaur ex	메가이상해꽃 ex
 EN	me01-178|mega gardevoir ex	메가가디안 ex
 EN	me01-179|mega lucario ex	메가루카리오 ex
@@ -15671,6 +15677,9 @@ EN	me01-180|mega absol ex	메가앱솔 ex
 EN	me01-181|mega latias ex	메가라티아스 ex
 EN	me01-182|mega kangaskhan ex	메가캥카 ex
 EN	me01-183|acerola's mischief	아세로라의 장난
+EN	me01-184|lillie's determination	릴리에의 결심
+EN	me01-185|lt. surge's bargain	마티스의 거래
+EN	me01-186|wally's compassion	민진의 헤아림
 EN	me01-187|mega gardevoir ex	메가가디안 ex
 EN	me01-188|mega lucario ex	메가루카리오 ex
 EN	me02-017|reshiram	레시라무
@@ -15683,10 +15692,13 @@ EN	me02-112|mismagius ex	무우마직 ex
 EN	me02-113|mega sharpedo ex	메가샤크니아 ex
 EN	me02-114|empoleon ex	엠페르트 ex
 EN	me02-115|mega lopunny ex	메가이어롭 ex
+EN	me02-118|dawn	빛나
+EN	me02-120|grimsley's move	블래리의 한 수
 EN	me02-123|switch	포켓몬 교체
 EN	me02-126|rotom ex	로토무 ex
 EN	me02-127|mega sharpedo ex	메가샤크니아 ex
 EN	me02-128|mega lopunny ex	메가이어롭 ex
+EN	me02-129|dawn	빛나
 EN	me02.5-121|koraidon ex	코라이돈 ex
 EN	me02.5-141|hoopa	후파
 EN	me02.5-161|team rocket's meowth	로켓단의 나옹
@@ -15698,6 +15710,7 @@ EN	me02.5-274|mega feraligatr ex	메가장크로다일 ex
 EN	me02.5-275|mega froslass ex	메가눈여아 ex
 EN	me02.5-277|pikachu ex	피카츄 ex
 EN	me02.5-278|mega eelektross ex	메가저리더프 ex
+EN	me02.5-279|iono's bellibolt ex	모야모의 찌리배리 ex
 EN	me02.5-280|lillie's clefairy ex	릴리에의 삐삐 ex
 EN	me02.5-281|team rocket's mewtwo ex	로켓단의 뮤츠 ex
 EN	me02.5-282|mega diancie ex	메가디안시 ex
@@ -15721,6 +15734,9 @@ EN	me03-104|mega zygarde ex	메가지가르데 ex
 EN	me03-105|yveltal ex	이벨타르 ex
 EN	me03-106|mega skarmory ex	메가무장조 ex
 EN	me03-107|meowth ex	나옹 ex
+EN	me03-108|energy recycler	에너지 리사이클
+EN	me03-111|lumiose city	미르시티
+EN	me03-115|sacred ash	성스러운분말
 EN	me03-118|mega starmie ex	메가아쿠스타 ex
 EN	me03-119|mega clefable ex	메가픽시 ex
 EN	me03-120|mega zygarde ex	메가지가르데 ex
@@ -15728,6 +15744,7 @@ EN	me03-121|meowth ex	나옹 ex
 EN	me03-124|mega zygarde ex	메가지가르데 ex
 EN	me04-073|cinccino ex	치라치노 ex
 EN	me04-097|watchog	보르그
+EN	me04-115|tool scrapper	툴스크래퍼
 EN	me04-118|mega dragalge ex	메가드래캄 ex
 EN	me04-119|cinccino ex	치라치노 ex
 EN	me04-122|mega greninja ex	메가개굴닌자 ex
@@ -15737,8 +15754,10 @@ EN	sv03-221|ryme	라임
 EN	sv03-223|charizard ex	리자몽 ex
 EN	sv03-224|revavroom ex	부르르룸 ex
 EN	sv03-225|pidgeot ex	피죤투 ex
+EN	sv03-226|geeta	테사
 EN	sv03.5-043|oddish	뚜벅쵸
 EN	sv03.5-141|kabutops	투구푸스
+EN	sv03.5-155|big air balloon	커다란풍선
 EN	sv03.5-169|charmeleon	리자드
 EN	sv03.5-197|giovanni's charisma	비주기의 카리스마
 EN	sv03.5-201|alakazam ex	후딘 ex
@@ -15751,7 +15770,9 @@ EN	sv04-235|larry	청목
 EN	sv04.5-069|noivern ex	음번 ex
 EN	sv04.5-205|skwovet	탐리스
 EN	sv04.5-226|pawmi	빠모
+EN	sv04.5-237|iono	모야모
 EN	sv04.5-238|nemona	네모
+EN	sv04.5-239|penny	모란
 EN	sv04.5-245|koraidon ex	코라이돈 ex
 EN	sv05-121|miraidon	미라이돈
 EN	sv05-136|minccino	치라미
@@ -15761,6 +15782,7 @@ EN	sv06-106|greninja ex	개굴닌자 ex
 EN	sv06-121|lairon	갱도라
 EN	sv06.5-037|munkidori ex	이야후 ex
 EN	sv06.5-049|persian	페르시온
+EN	sv06.5-061|night stretcher	밤의 들것
 EN	sv06.5-079|bewear	이븐곰
 EN	sv06.5-092|fezandipiti ex	기로치 ex
 EN	sv06.5-093|pecharunt ex	복숭악동 ex
@@ -30057,8 +30079,9 @@ ONE_PIECE	dr인디고	dr. indigo
 ONE_PIECE	dr쿠레하	dr.kureha
 ONE_PIECE	dr호그백	dr. hogback
 ONE_PIECE	dr히루루크	dr.hiriluk
-ONE_PIECE	mr1(다즈보네스)	mr. 1
+ONE_PIECE	mr1(다즈보네스)	mr.1
 ONE_PIECE	mr13&미스프라이데이	mr.13 & ms.friday
+ONE_PIECE	mr2봉쿠레	mr.2.bon.kurei
 ONE_PIECE	mr2봉쿠레(벤담)	mr.2.bon.kurei
 ONE_PIECE	mr3(갤디노)	mr.3
 ONE_PIECE	mr4(베이브)	mr.4
@@ -30073,6 +30096,131 @@ ONE_PIECE	x배럴즈	x.barrels
 ONE_PIECE	x칼리버	x calibur
 ONE_PIECE	…난흰수염을왕으로만든다	i will make whitebeard the king of the pirates
 ONE_PIECE	…아무일!!!없었다…!!!!	...nothing...at all!!!
+ONE_PIECE	うるティ	ulti
+ONE_PIECE	おたま	otama
+ONE_PIECE	おでん	oden
+ONE_PIECE	お玉	otama
+ONE_PIECE	お菊	okiku
+ONE_PIECE	しのぶ	shinobu
+ONE_PIECE	たしぎ	tashigi
+ONE_PIECE	アプー	apoo
+ONE_PIECE	アルビダ	alvida
+ONE_PIECE	イゾウ	izo
+ONE_PIECE	イチジ	ichiji
+ONE_PIECE	イワンコフ	ivankov
+ONE_PIECE	ウソップ	usopp
+ONE_PIECE	ウタ	uta
+ONE_PIECE	ウルティ	ulti
+ONE_PIECE	エドワード	edward
+ONE_PIECE	エドワードニューゲート	edward.newgate
+ONE_PIECE	エネル	enel
+ONE_PIECE	エンポリオイワンコフ	ivankov
+ONE_PIECE	エース	ace
+ONE_PIECE	カイドウ	kaido
+ONE_PIECE	カタクリ	katakuri
+ONE_PIECE	カポネ	capone
+ONE_PIECE	カポネ"ギャング"ベッジ	bege
+ONE_PIECE	ガープ	garp
+ONE_PIECE	キッド	kid
+ONE_PIECE	キャベンディッシュ	cavendish
+ONE_PIECE	キャロット	carrot
+ONE_PIECE	キラー	killer
+ONE_PIECE	クザン	kuzan
+ONE_PIECE	クロコダイル	crocodile
+ONE_PIECE	ゲッコー	gecko
+ONE_PIECE	コアラ	koala
+ONE_PIECE	コビー	koby
+ONE_PIECE	ゴールdロジャー	gol.d.roger
+ONE_PIECE	サカズキ	sakazuki
+ONE_PIECE	サボ	sabo
+ONE_PIECE	サンジ	sanji
+ONE_PIECE	シャンクス	shanks
+ONE_PIECE	シャーロット	charlotte
+ONE_PIECE	シャーロットプリン	charlotte pudding
+ONE_PIECE	シュガー	sugar
+ONE_PIECE	シルバーズ	silvers
+ONE_PIECE	シーザー	caesar
+ONE_PIECE	シーザークラウン	caesar
+ONE_PIECE	ジュエリー	jewelry
+ONE_PIECE	ジュラキュール	dracule
+ONE_PIECE	ジョズ	jozu
+ONE_PIECE	ジンベイ	jinbe
+ONE_PIECE	ジンベエ	jinbe
+ONE_PIECE	スクラッチメン	scratchmen
+ONE_PIECE	スモーカー	smoker
+ONE_PIECE	センゴク	sengoku
+ONE_PIECE	ゼフ	zeff
+ONE_PIECE	ゾロ	zoro
+ONE_PIECE	チョッパー	chopper
+ONE_PIECE	ティーチ	marshall.d.teach
+ONE_PIECE	トニートニー	tony
+ONE_PIECE	トラファルガー	trafalgar
+ONE_PIECE	ドフラミンゴ	doflamingo
+ONE_PIECE	ドレーク	drake
+ONE_PIECE	ドンキホーテ	donquixote
+ONE_PIECE	ナミ	nami
+ONE_PIECE	ニコ	nico
+ONE_PIECE	ニジ	niji
+ONE_PIECE	ニューゲート	edward.newgate
+ONE_PIECE	ネフェルタリ	nefeltari
+ONE_PIECE	ハンコック	hancock
+ONE_PIECE	バギー	buggy
+ONE_PIECE	バジル	basil
+ONE_PIECE	バルトロメオ	bartolomeo
+ONE_PIECE	ビスタ	vista
+ONE_PIECE	ビックマム	linlin
+ONE_PIECE	ビッグマム	linlin
+ONE_PIECE	ビビ	vivi
+ONE_PIECE	フランキー	franky
+ONE_PIECE	ブルック	brook
+ONE_PIECE	プリン	pudding
+ONE_PIECE	ベガパンク	vegapunk
+ONE_PIECE	ベックマン	beckman
+ONE_PIECE	ベッジ	bege
+ONE_PIECE	ベポ	bepo
+ONE_PIECE	ベン	benn
+ONE_PIECE	ベンベックマン	benn.beckman
+ONE_PIECE	ペドロ	pedro
+ONE_PIECE	ペローナ	perona
+ONE_PIECE	ページワン	page one
+ONE_PIECE	ホーキンス	hawkins
+ONE_PIECE	ボア	boa
+ONE_PIECE	ボニー	bonney
+ONE_PIECE	ボルサリーノ	borsalino
+ONE_PIECE	ポートガスdエース	portgas.d.ace
+ONE_PIECE	マゼラン	magellan
+ONE_PIECE	マルコ	marco
+ONE_PIECE	マーシャルdティーチ	marshall.d.teach
+ONE_PIECE	ミホーク	mihawk
+ONE_PIECE	モネ	monet
+ONE_PIECE	モモの助	momonosuke
+ONE_PIECE	モリア	moria
+ONE_PIECE	モンキー	monkey
+ONE_PIECE	モンキーdルフィ	monkey.d.luffy
+ONE_PIECE	ヤソップ	yasopp
+ONE_PIECE	ヤマト	yamato
+ONE_PIECE	ユースタス	eustass
+ONE_PIECE	ユースタス"キャプテン"キッド	eustass
+ONE_PIECE	ヨンジ	yonji
+ONE_PIECE	リンリン	linlin
+ONE_PIECE	ルッチ	lucci
+ONE_PIECE	ルフィ	luffy
+ONE_PIECE	レイジュ	reiju
+ONE_PIECE	レイリー	rayleigh
+ONE_PIECE	レベッカ	rebecca
+ONE_PIECE	ロシナンテ	rosinante
+ONE_PIECE	ロジャー	gol.d.roger
+ONE_PIECE	ロビン	robin
+ONE_PIECE	ロブ	rob
+ONE_PIECE	ロロノア	roronoa
+ONE_PIECE	ロー	law
+ONE_PIECE	ヴィンスモーク	vinsmoke
+ONE_PIECE	光月おでん	kouzuki oden
+ONE_PIECE	光月モモの助	momonosuke
+ONE_PIECE	光月日和	hiyori
+ONE_PIECE	白ひげ	edward.newgate
+ONE_PIECE	錦えもん	kin'emon
+ONE_PIECE	黒ひげ	marshall.d.teach
 ONE_PIECE	가반	gaban
 ONE_PIECE	가스티노	gastino
 ONE_PIECE	가스파데	gasparde
@@ -30084,6 +30232,7 @@ ONE_PIECE	간폴	gan.fall
 ONE_PIECE	갈레라	galley-la
 ONE_PIECE	갈레라컴퍼니	galley-la company
 ONE_PIECE	갈렛	galette
+ONE_PIECE	갈색수염	chadros.higelyges
 ONE_PIECE	감마	gamma
 ONE_PIECE	감마나이프	gamma knife
 ONE_PIECE	갓스레드	god thread
@@ -30092,6 +30241,7 @@ ONE_PIECE	강한줄알고있으니까…처음부터풀파워다!!!	i know you'r
 ONE_PIECE	개츠	gyats
 ONE_PIECE	개틀링	gatling
 ONE_PIECE	개펭귄	inuppe
+ONE_PIECE	갤디노	mr.3
 ONE_PIECE	갤럭시	galaxy
 ONE_PIECE	갤럭시wink	galaxy wink
 ONE_PIECE	거미집그물	spiderweb
@@ -30162,6 +30312,7 @@ ONE_PIECE	그루스	grus
 ONE_PIECE	그물집	web
 ONE_PIECE	근해의주인	lord of the coast
 ONE_PIECE	글라디우스	gladius
+ONE_PIECE	글로리오사	gloriosa
 ONE_PIECE	글로리오사(뇽할멈)	gloriosa
 ONE_PIECE	기간트	giant
 ONE_PIECE	기어	gear
@@ -30214,6 +30365,7 @@ ONE_PIECE	뇌명팔괘	thunder bagua
 ONE_PIECE	뇌영	kingdom come
 ONE_PIECE	뇌정	thunder bolt
 ONE_PIECE	뇌조	zap
+ONE_PIECE	뇽할멈	gloriosa
 ONE_PIECE	뉴게이트	newgate
 ONE_PIECE	뉴커머랜드	new kama land
 ONE_PIECE	뉴하프웨이	oh come my way
@@ -30231,6 +30383,7 @@ ONE_PIECE	다운	impel
 ONE_PIECE	다이스	dice
 ONE_PIECE	다이후고	daifugo
 ONE_PIECE	다이후쿠	daifuku
+ONE_PIECE	다즈보네스	mr.1
 ONE_PIECE	다지기	concasser
 ONE_PIECE	다짜고짜'킹'을잡을수야없지	you can't take our king this early in the game.
 ONE_PIECE	달마	daruma
@@ -30291,6 +30444,7 @@ ONE_PIECE	드래곤13호	dragon number thirteen
 ONE_PIECE	드럼	drum
 ONE_PIECE	드럼왕국	drum kingdom
 ONE_PIECE	드레이크	drake
+ONE_PIECE	드로피	miss.merrychristmas
 ONE_PIECE	디아만테	diamante
 ONE_PIECE	디아블	diable
 ONE_PIECE	디아블잠브	diable jambe
@@ -30395,6 +30549,7 @@ ONE_PIECE	마구라	magura
 ONE_PIECE	마다라	spotted neptunian
 ONE_PIECE	마르코	marco
 ONE_PIECE	마리골드	marigold
+ONE_PIECE	마리안느	miss.goldenweek
 ONE_PIECE	마리조아	geoise
 ONE_PIECE	마샬	marshall
 ONE_PIECE	마샬d티치	marshall.d.teach
@@ -30484,10 +30639,14 @@ ONE_PIECE	미노코알라	minokoala
 ONE_PIECE	미노타우로스	minotaur
 ONE_PIECE	미니메리2호	mini-merry
 ONE_PIECE	미스	ms
+ONE_PIECE	미스골든위크	miss.goldenweek
 ONE_PIECE	미스골든위크(마리안느)	miss.goldenweek
+ONE_PIECE	미스더블핑거	miss doublefinger
 ONE_PIECE	미스더블핑거(자라)	miss doublefinger
 ONE_PIECE	미스먼데이	ms. monday
+ONE_PIECE	미스메리크리스마스	miss.merrychristmas
 ONE_PIECE	미스메리크리스마스(드로피)	miss.merrychristmas
+ONE_PIECE	미스발렌타인	miss.valentine
 ONE_PIECE	미스발렌타인(미키타)	miss.valentine
 ONE_PIECE	미스올선데이	ms. all sunday
 ONE_PIECE	미스웬즈데이	ms. wednesday
@@ -30497,6 +30656,7 @@ ONE_PIECE	미안나죽나부다	sorry. i'm a goner.
 ONE_PIECE	미야기	miyagi
 ONE_PIECE	미제르카	mizerka
 ONE_PIECE	미쩰리	blizzard
+ONE_PIECE	미키타	miss.valentine
 ONE_PIECE	미호크	mihawk
 ONE_PIECE	밀쳐내기압력포	thrust pad cannon
 ONE_PIECE	밀키	milky
@@ -30570,6 +30730,7 @@ ONE_PIECE	베어	bear
 ONE_PIECE	베어스	bears
 ONE_PIECE	베어킹	bear.king
 ONE_PIECE	베이	bay
+ONE_PIECE	베이브	mr.4
 ONE_PIECE	베이비	baby
 ONE_PIECE	베이비5	baby 5
 ONE_PIECE	베크맨	beckman
@@ -31015,6 +31176,7 @@ ONE_PIECE	위블	weevil
 ONE_PIECE	유니온	union
 ONE_PIECE	유니온아르마다	union armada
 ONE_PIECE	유성화산	meteor volcano
+ONE_PIECE	유스타스	eustass
 ONE_PIECE	유스타스키드	eustass"captain"kid
 ONE_PIECE	유우	yu
 ONE_PIECE	육왕건	six king pistol
@@ -31118,6 +31280,7 @@ ONE_PIECE	집결	assembled
 ONE_PIECE	징베	jinbe
 ONE_PIECE	짚꾸러미칼	straw sword
 ONE_PIECE	찐득지휘봉유성	stick-stickem meteora
+ONE_PIECE	차드로스히겔리게스	chadros.higelyges
 ONE_PIECE	차드로스히겔리게스(갈색수염)	chadros.higelyges
 ONE_PIECE	차를로스성	saint charlos
 ONE_PIECE	참절떡	buzz cut mochi
@@ -34731,13 +34894,16 @@ POKEMON	기기기어르	klinklang
 POKEMON	기기어르	klang
 POKEMON	기라티나	giratina
 POKEMON	기로치	fezandipiti
-POKEMON	기본강철에너지	basic metal energy
-POKEMON	기본격투에너지	basic fighting energy
-POKEMON	기본물에너지	basic water energy
-POKEMON	기본번개에너지	basic lightning energy
-POKEMON	기본악에너지	basic darkness energy
-POKEMON	기본초에너지	basic psychic energy
-POKEMON	기본풀에너지	basic grass energy
+POKEMON	기본강철에너지	metal energy
+POKEMON	기본격투에너지	fighting energy
+POKEMON	기본물에너지	water energy
+POKEMON	기본번개에너지	lightning energy
+POKEMON	기본불꽃에너지	fire energy
+POKEMON	기본불에너지	fire energy
+POKEMON	기본악에너지	darkness energy
+POKEMON	기본초에너지	psychic energy
+POKEMON	기본페어리에너지	fairy energy
+POKEMON	기본풀에너지	grass energy
 POKEMON	기어르	klink
 POKEMON	깜까미	sableye
 POKEMON	깜놀버슬	foongus
@@ -34786,7 +34952,8 @@ POKEMON	나옹	meowth
 POKEMON	나옹마	glameow
 POKEMON	나이킹	perrserker
 POKEMON	나인테일	ninetales
-POKEMON	낙원드래고나	stellar crown
+POKEMON	난천	cynthia
+POKEMON	난천의	cynthia
 POKEMON	날개치는머리	flutter mane
 POKEMON	날뛰는우레	raging bolt
 POKEMON	날쌩마	rapidash
@@ -34800,11 +34967,15 @@ POKEMON	냐오불	litten
 POKEMON	냐오히트	torracat
 POKEMON	너트령	ferrothorn
 POKEMON	네모	nemona
+POKEMON	네스트볼	nest ball
 POKEMON	네오라이트	lumineon
 POKEMON	네오비트	illumise
 POKEMON	네이티	natu
 POKEMON	네이티오	xatu
 POKEMON	네크로즈마	necrozma
+POKEMON	네크로즈마새벽의날개	dawn wings necrozma
+POKEMON	네크로즈마황혼의갈기	dusk mane necrozma
+POKEMON	넷트볼	net ball
 POKEMON	노고고치	dudunsparce
 POKEMON	노고치	dunsparce
 POKEMON	노공룡	loudred
@@ -34856,6 +35027,7 @@ POKEMON	대왕끼리동	copperajah
 POKEMON	대짱이	swampert
 POKEMON	대코파스	probopass
 POKEMON	대포무노	octillery
+POKEMON	더블무색에너지	double colorless energy
 POKEMON	더스트나	garbodor
 POKEMON	더시마사리	toxapex
 POKEMON	던지미	throh
@@ -34958,11 +35130,13 @@ POKEMON	럭키	chansey
 POKEMON	레돔벌레	dottler
 POKEMON	레디바	ledyba
 POKEMON	레디안	ledian
+POKEMON	레벨볼	level ball
 POKEMON	레시라무	reshiram
 POKEMON	레어코일	magneton
 POKEMON	레오꼬	litleo
 POKEMON	레이스포스	spectrier
 POKEMON	레이징서프	paradox rift
+POKEMON	레인보우에너지	rainbow energy
 POKEMON	레지기가스	regigigas
 POKEMON	레지드래고	regidrago
 POKEMON	레지락	regirock
@@ -34977,6 +35151,7 @@ POKEMON	로젤리아	roselia
 POKEMON	로즈레이드	roserade
 POKEMON	로켓단	team rocket
 POKEMON	로켓단의	team rocket
+POKEMON	로켓단의비주기	team rocket's giovanni
 POKEMON	로토무	rotom
 POKEMON	로토스	lombre
 POKEMON	로파파	ludicolo
@@ -34998,11 +35173,14 @@ POKEMON	리자몽	charizard
 POKEMON	리피아	leafeon
 POKEMON	릴리에	lillie
 POKEMON	릴리에의	lillie
+POKEMON	릴리에의결심	lillie's determination
 POKEMON	릴리요	cradily
 POKEMON	릴링	lileep
 POKEMON	링곰	ursaring
 POKEMON	마그마	magmar
 POKEMON	마그마그	slugma
+POKEMON	마그마단	team magma
+POKEMON	마그마단의	team magma
 POKEMON	마그마번	magmortar
 POKEMON	마그비	magby
 POKEMON	마그카르고	magcargo
@@ -35025,9 +35203,8 @@ POKEMON	마임꽁꽁	mr. rime
 POKEMON	마임맨	mr. mime
 POKEMON	마자	wynaut
 POKEMON	마자용	wobbuffet
-POKEMON	마젠타	iono
-POKEMON	마젠타의	iono
 POKEMON	마크탕	makuhita
+POKEMON	마티스의거래	lt. surge's bargain
 POKEMON	마폭시	delphox
 POKEMON	마피티프	mabosstiff
 POKEMON	마휘핑	alcremie
@@ -35067,6 +35244,7 @@ POKEMON	멜탄	meltan
 POKEMON	모노두	deino
 POKEMON	모다피	bellsprout
 POKEMON	모단단게	crabominable
+POKEMON	모란	penny
 POKEMON	모래꿍	sandygast
 POKEMON	모래두지	sandshrew
 POKEMON	모래뱀	silicobra
@@ -35076,11 +35254,14 @@ POKEMON	모르페코	morpeko
 POKEMON	모부기	turtwig
 POKEMON	모스노우	frosmoth
 POKEMON	모아머	leavanny
+POKEMON	모야모	iono
+POKEMON	모야모의	iono
 POKEMON	모으령	gimmighoul
 POKEMON	모크나이퍼	decidueye
 POKEMON	모토마	cyclizar
 POKEMON	목도리키텔	helioptile
 POKEMON	몬냥이	purugly
+POKEMON	몬스터볼	poké ball
 POKEMON	몰드류	excadrill
 POKEMON	몸지브림	hatenna
 POKEMON	몽나	munna
@@ -35114,6 +35295,10 @@ POKEMON	미뇽	dratini
 POKEMON	미니브	smoliv
 POKEMON	미라몽	dusclops
 POKEMON	미라이돈	miraidon
+POKEMON	미르시티	lumiose city
+POKEMON	민진의헤아림	wally's compassion
+POKEMON	민화	erika
+POKEMON	민화의	erika
 POKEMON	민화의초대	erika's invitation
 POKEMON	밀로틱	milotic
 POKEMON	밀탱크	miltank
@@ -35127,14 +35312,24 @@ POKEMON	바리톱스	bastiodon
 POKEMON	바오키	simisear
 POKEMON	바오프	pansear
 POKEMON	바우첼	dachsbun
+POKEMON	박사의연구	professor's research
+POKEMON	박사의연구(마박사)	professor's research (professor rowan)
+POKEMON	박사의연구(매그놀리아박사)	professor's research (professor magnolia)
+POKEMON	박사의연구(오박사)	professor's research (professor oak)
+POKEMON	박사의연구(올림박사)	professor's research (professor sada)
+POKEMON	박사의연구(윌로우박사)	professor's research (professor willow)
+POKEMON	박사의연구(주박사)	professor's research (professor juniper)
+POKEMON	박사의연구(투로박사)	professor's research (professor turo)
 POKEMON	발바로	vigoroth
 POKEMON	발챙이	poliwag
 POKEMON	밤선인	cacturne
+POKEMON	밤의들것	night stretcher
 POKEMON	방패톱스	shieldon
 POKEMON	배루키	tyrogue
 POKEMON	배바닐라	vanilluxe
 POKEMON	배쓰나이	basculin
 POKEMON	배우르	dubwool
+POKEMON	백마버드렉스	ice rider calyrex
 POKEMON	백솜모카	eldegoss
 POKEMON	버드렉스	calyrex
 POKEMON	버랜지나	mandibuzz
@@ -35158,6 +35353,11 @@ POKEMON	보르쥐	patrat
 POKEMON	보만다	salamence
 POKEMON	보송송	flaaffy
 POKEMON	보스로라	aggron
+POKEMON	보스의지령	boss's orders
+POKEMON	보스의지령(게치스)	boss's orders (ghetsis)
+POKEMON	보스의지령(비주기)	boss's orders (giovanni)
+POKEMON	보스의지령(태홍)	boss's orders (cyrus)
+POKEMON	보스의지령(플라드리)	boss's orders (lysandre)
 POKEMON	복숭악동	pecharunt
 POKEMON	볼비트	volbeat
 POKEMON	볼케니온	volcanion
@@ -35171,6 +35371,7 @@ POKEMON	분떠도리	spewpa
 POKEMON	분이벌레	scatterbug
 POKEMON	분홍장이	gorebyss
 POKEMON	불꽃숭이	chimchar
+POKEMON	불꽃에너지	fire energy
 POKEMON	불비달마	darmanitan
 POKEMON	불에너지	fire energy
 POKEMON	불카모스	volcarona
@@ -35185,7 +35386,9 @@ POKEMON	브이맥스	vmax
 POKEMON	브이스타	vstar
 POKEMON	브이젤	buizel
 POKEMON	브케인	cyndaquil
+POKEMON	블래리의한수	grimsley's move
 POKEMON	블래키	umbreon
+POKEMON	블랙큐레무	black kyurem
 POKEMON	블레이범	typhlosion
 POKEMON	블로스터	clawitzer
 POKEMON	블루	snubbull
@@ -35205,6 +35408,8 @@ POKEMON	비크티니	victini
 POKEMON	빈나두	tadbulb
 POKEMON	빈티나	feebas
 POKEMON	빙큐보	eiscue
+POKEMON	빛나	dawn
+POKEMON	빛나는	shining
 POKEMON	빠르모트	pawmot
 POKEMON	빠모	pawmi
 POKEMON	빠모트	pawmo
@@ -35224,6 +35429,7 @@ POKEMON	사마자르	kleavor
 POKEMON	사철록	deerling
 POKEMON	산호르곤	cursola
 POKEMON	삼삼드래	hydreigon
+POKEMON	상처약	potion
 POKEMON	샤로다	serperior
 POKEMON	샤미드	vaporeon
 POKEMON	샤비	servine
@@ -35232,6 +35438,7 @@ POKEMON	샤프니아	carvanha
 POKEMON	샹델라	chandelure
 POKEMON	석탄산	coalossal
 POKEMON	선인왕	cacnea
+POKEMON	성스러운분말	sacred ash
 POKEMON	성원숭	primeape
 POKEMON	성호	steven
 POKEMON	성호의	steven
@@ -35248,6 +35455,7 @@ POKEMON	솜솜코	jumpluff
 POKEMON	수댕이	oshawott
 POKEMON	수레기	skrelp
 POKEMON	수리둥보	rufflet
+POKEMON	수퍼볼	great ball
 POKEMON	수풀부기	grotle
 POKEMON	쉐이미	shaymin
 POKEMON	쉘곤	shelgon
@@ -35264,6 +35472,7 @@ POKEMON	스코빌런	scovillain
 POKEMON	스콜피	skorupi
 POKEMON	스태솔트	naclstack
 POKEMON	스트린더	toxtricity
+POKEMON	스핀로토무	fan rotom
 POKEMON	슬리퍼	hypno
 POKEMON	슬리프	drowzee
 POKEMON	시드라	seadra
@@ -35277,6 +35486,8 @@ POKEMON	신비록	wyrdeer
 POKEMON	실버디	silvally
 POKEMON	실쿤	silcoon
 POKEMON	심보러	sigilyph
+POKEMON	심향	ethan
+POKEMON	심향의	ethan
 POKEMON	싸리용	tatsugiri
 POKEMON	쌍검자비	dewott
 POKEMON	쌍검킬	doublade
@@ -35312,6 +35523,8 @@ POKEMON	아차모	torchic
 POKEMON	아케오스	archeops
 POKEMON	아켄	archen
 POKEMON	아쿠스타	starmie
+POKEMON	아쿠아단	team aqua
+POKEMON	아쿠아단의	team aqua
 POKEMON	악뜨거	crocalor
 POKEMON	악비르	krokorok
 POKEMON	악비아르	krookodile
@@ -35355,6 +35568,8 @@ POKEMON	얼루기	spinda
 POKEMON	얼음귀신	glalie
 POKEMON	에나비	skitty
 POKEMON	에너지	energy
+POKEMON	에너지리사이클	energy recycler
+POKEMON	에너지회수	energy retrieval
 POKEMON	에레브	electabuzz
 POKEMON	에레키드	elekid
 POKEMON	에레키블	electivire
@@ -35371,6 +35586,7 @@ POKEMON	엘리게이	croconaw
 POKEMON	엘풍	whimsicott
 POKEMON	엠라이트	mesprit
 POKEMON	엠페르트	empoleon
+POKEMON	연격우라오스	rapid strike urshifu
 POKEMON	연꽃몬	lotad
 POKEMON	염뉴트	salazzle
 POKEMON	염무왕	emboar
@@ -35378,10 +35594,15 @@ POKEMON	염버니	scorbunny
 POKEMON	영구스	yungoos
 POKEMON	영치코	combusken
 POKEMON	오거폰	ogerpon
+POKEMON	오거폰벽록의가면	teal mask ogerpon
+POKEMON	오거폰우물의가면	wellspring mask ogerpon
+POKEMON	오거폰주춧돌의가면	cornerstone mask ogerpon
+POKEMON	오거폰화덕의가면	hearthflame mask ogerpon
 POKEMON	오기지게	crabrawler
 POKEMON	오뚝군	baltoy
 POKEMON	오라티프	maschiff
 POKEMON	오롱털	grimmsnarl
+POKEMON	오리진	origin forme
 POKEMON	오케이징	inkay
 POKEMON	올리뇨	dolliv
 POKEMON	올리르바	arboliva
@@ -35404,7 +35625,11 @@ POKEMON	우츠동	weepinbell
 POKEMON	우츠보트	victreebel
 POKEMON	우파	wooper
 POKEMON	울머기	sobble
+POKEMON	울트라네크로즈마	ultra necrozma
+POKEMON	웅	brock
+POKEMON	웅의	brock
 POKEMON	워글	braviary
+POKEMON	워시로토무	wash rotom
 POKEMON	웨이니발	quaquaval
 POKEMON	위대한엄니	great tusk
 POKEMON	위유이	chi-yu
@@ -35425,11 +35650,14 @@ POKEMON	이상한사탕	rare candy
 POKEMON	이상해꽃	venusaur
 POKEMON	이상해씨	bulbasaur
 POKEMON	이상해풀	ivysaur
+POKEMON	이슬	misty
+POKEMON	이슬의	misty
 POKEMON	이야후	munkidori
 POKEMON	이어롤	buneary
 POKEMON	이어롭	lopunny
 POKEMON	이올브	orbeetle
 POKEMON	인텔리레온	inteleon
+POKEMON	일격우라오스	single strike urshifu
 POKEMON	일레도리자드	heliolisk
 POKEMON	일레즌	toxel
 POKEMON	입치트	mawile
@@ -35451,12 +35679,14 @@ POKEMON	저리더프	eelektross
 POKEMON	저리릴	eelektrik
 POKEMON	저리어	tynamo
 POKEMON	저승갓숭	annihilape
+POKEMON	저지맨	judge
 POKEMON	전룡	ampharos
 POKEMON	전수목	xurkitree
 POKEMON	전지충이	charjabug
 POKEMON	전툴라	galvantula
 POKEMON	절각참	bisharp
 POKEMON	절벼게	klawf
+POKEMON	절친포핀	buddy-buddy poffin
 POKEMON	점토도리	claydol
 POKEMON	제라오라	zeraora
 POKEMON	제르네아스	xerneas
@@ -35497,11 +35727,13 @@ POKEMON	찌리비크	kilowattrel
 POKEMON	차곡차곡	stakataka
 POKEMON	차데스	poltchageist
 POKEMON	차오꿀	pignite
+POKEMON	찬란한	radiant
 POKEMON	창파나이트	sirfetch
 POKEMON	채키몽	thwackey
 POKEMON	철시드	ferroseed
 POKEMON	철화구야	celesteela
 POKEMON	청목	larry
+POKEMON	청목의	larry
 POKEMON	체리꼬	cherrim
 POKEMON	체리버	cherubi
 POKEMON	초라기	chinchou
@@ -35531,10 +35763,15 @@ POKEMON	카푸느지느	tapu fini
 POKEMON	카푸브루루	tapu bulu
 POKEMON	칼라마네로	malamar
 POKEMON	캐스퐁	castform
+POKEMON	캐스퐁빗방울의모습	castform rainy form
+POKEMON	캐스퐁설운의모습	castform snowy form
+POKEMON	캐스퐁태양의모습	castform sunny form
 POKEMON	캐이시	abra
 POKEMON	캐터피	caterpie
 POKEMON	캡싸이	capsakid
 POKEMON	캥카	kangaskhan
+POKEMON	커다란풍선	big air balloon
+POKEMON	커트로토무	mow rotom
 POKEMON	케르디오	keldeo
 POKEMON	케오퍼스	grapploct
 POKEMON	켄타로스	tauros
@@ -35558,6 +35795,7 @@ POKEMON	콘팡	venonat
 POKEMON	콜로솔트	garganacl
 POKEMON	콩둘기	pidove
 POKEMON	콩알뚜기	nymble
+POKEMON	퀵볼	quick ball
 POKEMON	큐레무	kyurem
 POKEMON	큐아링	comfey
 POKEMON	크라파	trumbeak
@@ -35580,6 +35818,7 @@ POKEMON	타격귀	sawk
 POKEMON	타랜툴라	tarountula
 POKEMON	타만타	mantyke
 POKEMON	타부자고	gholdengo
+POKEMON	타이마볼	timer ball
 POKEMON	타입:널	type: null
 POKEMON	타타륜	dhelmise
 POKEMON	탄동	rolycoly
@@ -35598,6 +35837,7 @@ POKEMON	텅비드	nihilego
 POKEMON	테라키온	terrakion
 POKEMON	테라파고스	terapagos
 POKEMON	테르나	braixen
+POKEMON	테사	geeta
 POKEMON	테오키스	deoxys
 POKEMON	테일로	taillow
 POKEMON	토게데마루	togedemaru
@@ -35655,13 +35895,17 @@ POKEMON	펌킨인	gourgeist
 POKEMON	페라페	chatot
 POKEMON	페로코체	pheromosa
 POKEMON	페르시온	persian
+POKEMON	페어리에너지	fairy energy
 POKEMON	페이검	spinarak
+POKEMON	페퍼	arven
+POKEMON	페퍼의	arven
 POKEMON	펜드라	scolipede
 POKEMON	포곰곰	stufful
 POKEMON	포니타	ponyta
 POKEMON	포챠나	poochyena
 POKEMON	포켓몬교체	switch
 POKEMON	포켓몬카드151	151
+POKEMON	포켓몬캐처	pokémon catcher
 POKEMON	포트데스	polteageist
 POKEMON	포푸니	sneasel
 POKEMON	포푸니라	weavile
@@ -35678,7 +35922,9 @@ POKEMON	푸크린	wigglytuff
 POKEMON	푸푸린	igglybuff
 POKEMON	푸호꼬	fennekin
 POKEMON	풀에너지	grass energy
+POKEMON	풍선	air balloon
 POKEMON	프레프티르	aromatisse
+POKEMON	프로스트로토무	frost rotom
 POKEMON	프로토가	tirtouga
 POKEMON	프리져	articuno
 POKEMON	프리지오	cryogonal
@@ -35704,6 +35950,7 @@ POKEMON	하데리어	herdier
 POKEMON	하랑우탄	oranguru
 POKEMON	하리뭉	hariyama
 POKEMON	하마돈	hippowdon
+POKEMON	하이퍼볼	ultra ball
 POKEMON	한바이트	gabite
 POKEMON	한카리아스	garchomp
 POKEMON	할비롱	drampa
@@ -35719,21 +35966,26 @@ POKEMON	헬가	houndoom
 POKEMON	형광어	finneon
 POKEMON	형사구스	gumshoos
 POKEMON	호바귀	pumpkaboo
+POKEMON	호브	hop
+POKEMON	호브의	hop
 POKEMON	홍수몬	hitmonchan
 POKEMON	화강돌	spiritomb
 POKEMON	화살꼬빈	fletchling
 POKEMON	화염레오	pyroar
+POKEMON	화이트큐레무	white kyurem
 POKEMON	활화르바	larvesta
 POKEMON	후딘	alakazam
 POKEMON	후파	hoopa
 POKEMON	훔처우	nickit
 POKEMON	휠구	whirlipede
 POKEMON	흉내내	mime jr.
+POKEMON	흑마버드렉스	shadow rider calyrex
 POKEMON	흑염의지배자	obsidian flames
 POKEMON	흔들풍손	drifloon
 POKEMON	흥나숭	grookey
 POKEMON	히드런	heatran
 POKEMON	히스이	hisuian
+POKEMON	히트로토무	heat rotom
 POKEMON	히포포타스	hippopotas
 RARITY	30th-001	Common
 RARITY	30th-002	Common
@@ -56645,3 +56897,1028 @@ RARITY	xyp-xy96	Promo
 RARITY	xyp-xy97	Promo
 RARITY	xyp-xy98	Promo
 RARITY	xyp-xy99	Promo
+SPECIES_JA	アイアント	아이앤트
+SPECIES_JA	アオガラス	파크로우
+SPECIES_JA	アギルダー	어지리더
+SPECIES_JA	アクジキング	악식킹
+SPECIES_JA	アグノム	아그놈
+SPECIES_JA	アゲハント	뷰티플라이
+SPECIES_JA	アゴジムシ	턱지충이
+SPECIES_JA	アサナン	요가랑
+SPECIES_JA	アシマリ	누리공
+SPECIES_JA	アシレーヌ	누리레느
+SPECIES_JA	アズマオウ	왕콘치
+SPECIES_JA	アチゲータ	악뜨거
+SPECIES_JA	アチャモ	아차모
+SPECIES_JA	アップリュー	애프룡
+SPECIES_JA	アノクサ	그푸리
+SPECIES_JA	アノプス	아노딥스
+SPECIES_JA	アノホラグサ	공푸리
+SPECIES_JA	アバゴーラ	늑골라
+SPECIES_JA	アブソル	앱솔
+SPECIES_JA	アブリボン	에리본
+SPECIES_JA	アブリー	에블리
+SPECIES_JA	アマカジ	달콤아
+SPECIES_JA	アママイコ	달무리나
+SPECIES_JA	アマルス	아마루스
+SPECIES_JA	アマルルガ	아마루르가
+SPECIES_JA	アマージョ	달코퀸
+SPECIES_JA	アメタマ	비구술
+SPECIES_JA	アメモース	비나방
+SPECIES_JA	アヤシシ	신비록
+SPECIES_JA	アラブルタケ	사나운버섯
+SPECIES_JA	アリアドス	아리아도스
+SPECIES_JA	アリゲイツ	엘리게이
+SPECIES_JA	アルクジラ	터벅고래
+SPECIES_JA	アルセウス	아르세우스
+SPECIES_JA	アンノーン	안농
+SPECIES_JA	アーケオス	아케오스
+SPECIES_JA	アーケン	아켄
+SPECIES_JA	アーゴヨン	아고용
+SPECIES_JA	アーボ	아보
+SPECIES_JA	アーボック	아보크
+SPECIES_JA	アーマルド	아말도
+SPECIES_JA	アーマーガア	아머까오
+SPECIES_JA	イイネイヌ	조타구
+SPECIES_JA	イエッサン	에써르
+SPECIES_JA	イオルブ	이올브
+SPECIES_JA	イキリンコ	시비꼬
+SPECIES_JA	イシズマイ	돌살이
+SPECIES_JA	イシツブテ	꼬마돌
+SPECIES_JA	イシヘンジン	돌헨진
+SPECIES_JA	イダイトウ	대쓰여너
+SPECIES_JA	イダイナキバ	위대한엄니
+SPECIES_JA	イッカネズミ	파밀리쥐
+SPECIES_JA	イトマル	페이검
+SPECIES_JA	イノムー	메꾸리
+SPECIES_JA	イベルタル	이벨타르
+SPECIES_JA	イルカマン	돌핀맨
+SPECIES_JA	イルミーゼ	네오비트
+SPECIES_JA	イワパレス	암팰리스
+SPECIES_JA	イワンコ	암멍이
+SPECIES_JA	イワーク	롱스톤
+SPECIES_JA	インテレオン	인텔리레온
+SPECIES_JA	イーブイ	이브이
+SPECIES_JA	イーユイ	위유이
+SPECIES_JA	ウインディ	윈디
+SPECIES_JA	ウェルカモ	아꾸왁
+SPECIES_JA	ウェーニバル	웨이니발
+SPECIES_JA	ウォーグル	워글
+SPECIES_JA	ウオチルドン	어치르돈
+SPECIES_JA	ウオノラゴン	어래곤
+SPECIES_JA	ウガツホムラ	꿰뚫는화염
+SPECIES_JA	ウソッキー	꼬지모
+SPECIES_JA	ウソハチ	꼬지지
+SPECIES_JA	ウッウ	윽우지
+SPECIES_JA	ウツドン	우츠동
+SPECIES_JA	ウツボット	우츠보트
+SPECIES_JA	ウツロイド	텅비드
+SPECIES_JA	ウデッポウ	완철포
+SPECIES_JA	ウネルミナモ	굽이치는물결
+SPECIES_JA	ウパー	우파
+SPECIES_JA	ウミディグダ	바다그다
+SPECIES_JA	ウミトリオ	바닥트리오
+SPECIES_JA	ウリムー	꾸꾸리
+SPECIES_JA	ウルガモス	불카모스
+SPECIES_JA	ウーラオス	우라오스
+SPECIES_JA	ウールー	우르
+SPECIES_JA	エアームド	무장조
+SPECIES_JA	エイパム	에이팜
+SPECIES_JA	エクスレッグ	엑스레그
+SPECIES_JA	エテボース	겟핸보숭
+SPECIES_JA	エネコ	에나비
+SPECIES_JA	エネコロロ	델케티
+SPECIES_JA	エビワラー	홍수몬
+SPECIES_JA	エムリット	엠라이트
+SPECIES_JA	エモンガ	에몽가
+SPECIES_JA	エリキテル	목도리키텔
+SPECIES_JA	エルフーン	엘풍
+SPECIES_JA	エルレイド	엘레이드
+SPECIES_JA	エレキッド	에레키드
+SPECIES_JA	エレキブル	에레키블
+SPECIES_JA	エレザード	일레도리자드
+SPECIES_JA	エレズン	일레즌
+SPECIES_JA	エレブー	에레브
+SPECIES_JA	エンテイ	앤테이
+SPECIES_JA	エンニュート	염뉴트
+SPECIES_JA	エンブオー	염무왕
+SPECIES_JA	エンペルト	엠페르트
+SPECIES_JA	エースバーン	에이스번
+SPECIES_JA	エーフィ	에브이
+SPECIES_JA	オオスバメ	스왈로
+SPECIES_JA	オオタチ	다꼬리
+SPECIES_JA	オオニューラ	포푸니크
+SPECIES_JA	オクタン	대포무노
+SPECIES_JA	オコリザル	성원숭
+SPECIES_JA	オシャマリ	키요공
+SPECIES_JA	オタチ	꼬리선
+SPECIES_JA	オタマロ	동챙이
+SPECIES_JA	オトシドリ	떨구새
+SPECIES_JA	オトスパス	케오퍼스
+SPECIES_JA	オドシシ	노라키
+SPECIES_JA	オドリドリ	춤추새
+SPECIES_JA	オニゴーリ	얼음귀신
+SPECIES_JA	オニシズクモ	깨비물거미
+SPECIES_JA	オニスズメ	깨비참
+SPECIES_JA	オニドリル	깨비드릴조
+SPECIES_JA	オノノクス	액스라이즈
+SPECIES_JA	オノンド	액슨도
+SPECIES_JA	オムスター	암스타
+SPECIES_JA	オムナイト	암나이트
+SPECIES_JA	オラチフ	오라티프
+SPECIES_JA	オリーニョ	올리뇨
+SPECIES_JA	オリーヴァ	올리르바
+SPECIES_JA	オンバット	음뱃
+SPECIES_JA	オンバーン	음번
+SPECIES_JA	オーガポン	오거폰
+SPECIES_JA	オーダイル	장크로다일
+SPECIES_JA	オーベム	벰크
+SPECIES_JA	オーロット	대로트
+SPECIES_JA	オーロンゲ	오롱털
+SPECIES_JA	カイオーガ	가이오가
+SPECIES_JA	カイデン	찌리비
+SPECIES_JA	カイリキー	괴력몬
+SPECIES_JA	カイリュー	망나뇽
+SPECIES_JA	カイロス	쁘사이저
+SPECIES_JA	カエンジシ	화염레오
+SPECIES_JA	カクレオン	켈리몬
+SPECIES_JA	カゲボウズ	어둠대신
+SPECIES_JA	カジッチュ	과사삭벌레
+SPECIES_JA	カジリガメ	갈가부기
+SPECIES_JA	カチコール	꽁어름
+SPECIES_JA	カヌチャン	어리짱
+SPECIES_JA	カバルドン	하마돈
+SPECIES_JA	カビゴン	잠만보
+SPECIES_JA	カブト	투구
+SPECIES_JA	カブトプス	투구푸스
+SPECIES_JA	カブルモ	딱정곤
+SPECIES_JA	カプサイジ	캡싸이
+SPECIES_JA	カプ・コケコ	카푸꼬꼬꼭
+SPECIES_JA	カプ・テテフ	카푸나비나
+SPECIES_JA	カプ・ブルル	카푸브루루
+SPECIES_JA	カプ・レヒレ	카푸느지느
+SPECIES_JA	カポエラー	카포에라
+SPECIES_JA	カマスジョー	꼬치조
+SPECIES_JA	カミッチュ	과미르
+SPECIES_JA	カミツオロチ	과미드라
+SPECIES_JA	カミツルギ	종이신도
+SPECIES_JA	カムカメ	깨물부기
+SPECIES_JA	カメックス	거북왕
+SPECIES_JA	カメテテ	거북손손
+SPECIES_JA	カメール	어니부기
+SPECIES_JA	カモネギ	파오리
+SPECIES_JA	カラカラ	탕구리
+SPECIES_JA	カラサリス	실쿤
+SPECIES_JA	カラナクシ	깝질무
+SPECIES_JA	カラマネロ	칼라마네로
+SPECIES_JA	カラミンゴ	꼬이밍고
+SPECIES_JA	カリキリ	짜랑랑
+SPECIES_JA	カルボウ	카르본
+SPECIES_JA	ガオガエン	어흥염
+SPECIES_JA	ガケガニ	절벼게
+SPECIES_JA	ガチグマ	다투곰
+SPECIES_JA	ガチゴラス	견고라스
+SPECIES_JA	ガバイト	한바이트
+SPECIES_JA	ガブリアス	한카리아스
+SPECIES_JA	ガマガル	두까비
+SPECIES_JA	ガマゲロゲ	두빅굴
+SPECIES_JA	ガメノデス	거북손데스
+SPECIES_JA	ガラガラ	텅구리
+SPECIES_JA	ガルーラ	캥카
+SPECIES_JA	ガントル	암트르
+SPECIES_JA	ガーディ	가디
+SPECIES_JA	ガーメイル	나메일
+SPECIES_JA	キチキギス	기로치
+SPECIES_JA	キテルグマ	이븐곰
+SPECIES_JA	キノガッサ	버섯모
+SPECIES_JA	キノココ	버섯꼬
+SPECIES_JA	キバゴ	터검니
+SPECIES_JA	キバニア	샤프니아
+SPECIES_JA	キマワリ	해루미
+SPECIES_JA	キモリ	나무지기
+SPECIES_JA	キャタピー	캐터피
+SPECIES_JA	キャモメ	갈모매
+SPECIES_JA	キュウコン	나인테일
+SPECIES_JA	キュレム	큐레무
+SPECIES_JA	キュワワー	큐아링
+SPECIES_JA	キョジオーン	콜로솔트
+SPECIES_JA	キラフロル	킬라플로르
+SPECIES_JA	キラーメ	초롱순
+SPECIES_JA	キリキザン	절각참
+SPECIES_JA	キリンリキ	키링키
+SPECIES_JA	キルリア	킬리아
+SPECIES_JA	キレイハナ	아르코
+SPECIES_JA	キングドラ	킹드라
+SPECIES_JA	キングラー	킹크랩
+SPECIES_JA	ギアル	기어르
+SPECIES_JA	ギガイアス	기가이어스
+SPECIES_JA	ギギアル	기기어르
+SPECIES_JA	ギギギアル	기기기어르
+SPECIES_JA	ギモー	쏘겨모
+SPECIES_JA	ギャラドス	갸라도스
+SPECIES_JA	ギャロップ	날쌩마
+SPECIES_JA	ギラティナ	기라티나
+SPECIES_JA	ギルガルド	킬가르도
+SPECIES_JA	クイタラン	앤티골
+SPECIES_JA	クエスパトラ	클레스퍼트라
+SPECIES_JA	クサイハナ	냄새꼬
+SPECIES_JA	クスネ	훔처우
+SPECIES_JA	クズモー	수레기
+SPECIES_JA	クチート	입치트
+SPECIES_JA	クヌギダマ	피콘
+SPECIES_JA	クマシュン	코고미
+SPECIES_JA	クラブ	크랩
+SPECIES_JA	クリムガン	크리만
+SPECIES_JA	クルマユ	두르쿤
+SPECIES_JA	クルミル	두르보
+SPECIES_JA	クレセリア	크레세리아
+SPECIES_JA	クレッフィ	클레피
+SPECIES_JA	クレベース	크레베이스
+SPECIES_JA	クロバット	크로뱃
+SPECIES_JA	クワガノン	투구뿌논
+SPECIES_JA	クワッス	꾸왁스
+SPECIES_JA	グソクムシャ	갑주무사
+SPECIES_JA	グライオン	글라이온
+SPECIES_JA	グライガー	글라이거
+SPECIES_JA	グラエナ	그라에나
+SPECIES_JA	グランブル	그랑블루
+SPECIES_JA	グラードン	그란돈
+SPECIES_JA	グルトン	맛보돈
+SPECIES_JA	グレイシア	글레이시아
+SPECIES_JA	グレッグル	삐딱구리
+SPECIES_JA	グレンアルマ	카디나르마
+SPECIES_JA	ケイコウオ	형광어
+SPECIES_JA	ケケンカニ	모단단게
+SPECIES_JA	ケッキング	게을킹
+SPECIES_JA	ケムッソ	개무소
+SPECIES_JA	ケララッパ	크라파
+SPECIES_JA	ケルディオ	케르디오
+SPECIES_JA	ケロマツ	개구마르
+SPECIES_JA	ケンタロス	켄타로스
+SPECIES_JA	ケンホロウ	켄호로우
+SPECIES_JA	ケーシィ	캐이시
+SPECIES_JA	ゲコガシラ	개굴반장
+SPECIES_JA	ゲッコウガ	개굴닌자
+SPECIES_JA	ゲノセクト	게노세크트
+SPECIES_JA	ゲンガー	팬텀
+SPECIES_JA	コアルヒー	꼬지보리
+SPECIES_JA	コイキング	잉어킹
+SPECIES_JA	コイル	코일
+SPECIES_JA	コオリッポ	빙큐보
+SPECIES_JA	コクーン	딱충이
+SPECIES_JA	ココガラ	파라꼬
+SPECIES_JA	ココドラ	가보리
+SPECIES_JA	ココロモリ	맘박쥐
+SPECIES_JA	コジオ	베베솔트
+SPECIES_JA	コジョフー	비조푸
+SPECIES_JA	コジョンド	비조도
+SPECIES_JA	コスモウム	코스모움
+SPECIES_JA	コスモッグ	코스모그
+SPECIES_JA	コソクムシ	꼬시레
+SPECIES_JA	コダック	고라파덕
+SPECIES_JA	コドラ	갱도라
+SPECIES_JA	コノハナ	잎새코
+SPECIES_JA	コノヨザル	저승갓숭
+SPECIES_JA	コバルオン	코바르온
+SPECIES_JA	コフキムシ	분이벌레
+SPECIES_JA	コフーライ	분떠도리
+SPECIES_JA	コマタナ	자망칼
+SPECIES_JA	コモルー	쉘곤
+SPECIES_JA	コライドン	코라이돈
+SPECIES_JA	コラッタ	꼬렛
+SPECIES_JA	コリンク	꼬링크
+SPECIES_JA	コレクレー	모으령
+SPECIES_JA	コロトック	귀뚤톡크
+SPECIES_JA	コロボーシ	귀뚤뚜기
+SPECIES_JA	コロモリ	또르박쥐
+SPECIES_JA	コンパン	콘팡
+SPECIES_JA	コータス	코터스
+SPECIES_JA	ゴウカザル	초염몽
+SPECIES_JA	ゴクリン	꼴깍몬
+SPECIES_JA	ゴチミル	고디보미
+SPECIES_JA	ゴチム	고디탱
+SPECIES_JA	ゴチルゼル	고디모아젤
+SPECIES_JA	ゴニョニョ	소곤룡
+SPECIES_JA	ゴビット	골비람
+SPECIES_JA	ゴマゾウ	코코리
+SPECIES_JA	ゴリランダー	고릴타
+SPECIES_JA	ゴルダック	골덕
+SPECIES_JA	ゴルバット	골뱃
+SPECIES_JA	ゴルーグ	골루그
+SPECIES_JA	ゴロンダ	부란다
+SPECIES_JA	ゴローニャ	딱구리
+SPECIES_JA	ゴローン	데구리
+SPECIES_JA	ゴンベ	먹고자
+SPECIES_JA	ゴーゴート	고고트
+SPECIES_JA	ゴース	고오스
+SPECIES_JA	ゴースト	고우스트
+SPECIES_JA	ゴーリキー	근육몬
+SPECIES_JA	サイドン	코뿌리
+SPECIES_JA	サイホーン	뿔카노
+SPECIES_JA	サクラビス	분홍장이
+SPECIES_JA	サケブシッポ	우렁찬꼬리
+SPECIES_JA	サザンドラ	삼삼드래
+SPECIES_JA	サシカマス	찌로꼬치
+SPECIES_JA	サダイジャ	사다이사
+SPECIES_JA	サッチムシ	두루지벌레
+SPECIES_JA	サナギラス	데기라스
+SPECIES_JA	サニゴーン	산호르곤
+SPECIES_JA	サニーゴ	코산호
+SPECIES_JA	サボネア	선인왕
+SPECIES_JA	サマヨール	미라몽
+SPECIES_JA	サメハダー	샤크니아
+SPECIES_JA	サルノリ	흥나숭
+SPECIES_JA	サワムラー	시라소몬
+SPECIES_JA	サンダー	썬더
+SPECIES_JA	サンダース	쥬피썬더
+SPECIES_JA	サンド	모래두지
+SPECIES_JA	サンドパン	고지
+SPECIES_JA	サーナイト	가디안
+SPECIES_JA	サーフゴー	타부자고
+SPECIES_JA	ザシアン	자시안
+SPECIES_JA	ザマゼンタ	자마젠타
+SPECIES_JA	ザルード	자루도
+SPECIES_JA	ザングース	쟝고
+SPECIES_JA	シェイミ	쉐이미
+SPECIES_JA	シェルダー	셀러
+SPECIES_JA	シガロコ	구르데
+SPECIES_JA	シキジカ	사철록
+SPECIES_JA	シザリガー	가재장군
+SPECIES_JA	シシコ	레오꼬
+SPECIES_JA	シズクモ	물거미
+SPECIES_JA	シビシラス	저리어
+SPECIES_JA	シビビール	저리릴
+SPECIES_JA	シビルドン	저리더프
+SPECIES_JA	シママ	줄뮤마
+SPECIES_JA	シャリタツ	싸리용
+SPECIES_JA	シャワーズ	샤미드
+SPECIES_JA	シャンデラ	샹델라
+SPECIES_JA	シュシュプ	슈쁘
+SPECIES_JA	シュバルゴ	슈바르고
+SPECIES_JA	シルシュルー	땃쭈르
+SPECIES_JA	シルヴァディ	실버디
+SPECIES_JA	シロデスナ	모래성이당
+SPECIES_JA	シンボラー	심보러
+SPECIES_JA	シードラ	시드라
+SPECIES_JA	ジオヅム	스태솔트
+SPECIES_JA	ジガルデ	지가르데
+SPECIES_JA	ジグザグマ	지그제구리
+SPECIES_JA	ジジーロン	할비롱
+SPECIES_JA	ジバコイル	자포코일
+SPECIES_JA	ジヘッド	디헤드
+SPECIES_JA	ジメレオン	누겔레온
+SPECIES_JA	ジャノビー	샤비
+SPECIES_JA	ジャラコ	짜랑꼬
+SPECIES_JA	ジャラランガ	짜랑고우거
+SPECIES_JA	ジャランゴ	짜랑고우
+SPECIES_JA	ジャローダ	샤로다
+SPECIES_JA	ジュカイン	나무킹
+SPECIES_JA	ジュゴン	쥬레곤
+SPECIES_JA	ジュナイパー	모크나이퍼
+SPECIES_JA	ジュプトル	나무돌이
+SPECIES_JA	ジュペッタ	다크펫
+SPECIES_JA	ジュラルドン	두랄루돈
+SPECIES_JA	ジラーチ	지라치
+SPECIES_JA	ジーランス	시라칸
+SPECIES_JA	スイクン	스이쿤
+SPECIES_JA	スカタンク	스컹탱크
+SPECIES_JA	スカンプー	스컹뿡
+SPECIES_JA	スコルピ	스콜피
+SPECIES_JA	スコヴィラン	스코빌런
+SPECIES_JA	スターミー	아쿠스타
+SPECIES_JA	ストライク	스라크
+SPECIES_JA	ストリンダー	스트린더
+SPECIES_JA	スナノケガワ	모래털가죽
+SPECIES_JA	スナバァ	모래꿍
+SPECIES_JA	スナヘビ	모래뱀
+SPECIES_JA	スバメ	테일로
+SPECIES_JA	スピアー	독침붕
+SPECIES_JA	スボミー	꼬몽울
+SPECIES_JA	スリーパー	슬리퍼
+SPECIES_JA	スリープ	슬리프
+SPECIES_JA	スワンナ	스완나
+SPECIES_JA	ズガイドス	두개도스
+SPECIES_JA	ズガドーン	두파팡
+SPECIES_JA	ズバット	주뱃
+SPECIES_JA	ズピカ	빈나두
+SPECIES_JA	ズルズキン	곤율거니
+SPECIES_JA	ズルッグ	곤율랭
+SPECIES_JA	セキタンザン	석탄산
+SPECIES_JA	セグレイブ	드닐레이브
+SPECIES_JA	セゴール	드니꽁
+SPECIES_JA	セビエ	드니차
+SPECIES_JA	セレビィ	세레비
+SPECIES_JA	ゼクロム	제크로무
+SPECIES_JA	ゼニガメ	꼬부기
+SPECIES_JA	ゼブライカ	제브라이카
+SPECIES_JA	ゼラオラ	제라오라
+SPECIES_JA	ゼルネアス	제르네아스
+SPECIES_JA	ソウブレイズ	파라블레이즈
+SPECIES_JA	ソルガレオ	솔가레오
+SPECIES_JA	ソルロック	솔록
+SPECIES_JA	ソーナノ	마자
+SPECIES_JA	ソーナンス	마자용
+SPECIES_JA	ゾウドウ	끼리동
+SPECIES_JA	ゾロア	조로아
+SPECIES_JA	ゾロアーク	조로아크
+SPECIES_JA	タイカイデン	찌리비크
+SPECIES_JA	タイプ：ヌル	타입:널
+SPECIES_JA	タイレーツ	대여르
+SPECIES_JA	タギングル	태깅구르
+SPECIES_JA	タケルライコ	날뛰는우레
+SPECIES_JA	タタッコ	때때무노
+SPECIES_JA	タチフサグマ	가로막구리
+SPECIES_JA	タッツー	쏘드라
+SPECIES_JA	タツベイ	아공이
+SPECIES_JA	タテトプス	방패톱스
+SPECIES_JA	タネボー	도토링
+SPECIES_JA	タブンネ	다부니
+SPECIES_JA	タマゲタケ	깜놀버슬
+SPECIES_JA	タマザラシ	대굴레오
+SPECIES_JA	タマタマ	아라리
+SPECIES_JA	タマンタ	타만타
+SPECIES_JA	タマンチュラ	타랜툴라
+SPECIES_JA	タルップル	단지래플
+SPECIES_JA	タンドン	탄동
+SPECIES_JA	ダイオウドウ	대왕끼리동
+SPECIES_JA	ダイケンキ	대검귀
+SPECIES_JA	ダイノーズ	대코파스
+SPECIES_JA	ダクマ	치고마
+SPECIES_JA	ダグトリオ	닥트리오
+SPECIES_JA	ダゲキ	타격귀
+SPECIES_JA	ダストダス	더스트나
+SPECIES_JA	ダダリン	타타륜
+SPECIES_JA	ダブラン	듀란
+SPECIES_JA	ダルマッカ	달막화
+SPECIES_JA	ダンゴロ	단굴
+SPECIES_JA	ダンバル	메탕
+SPECIES_JA	ダークライ	다크라이
+SPECIES_JA	ダーテング	다탱구
+SPECIES_JA	チェリム	체리꼬
+SPECIES_JA	チェリンボ	체리버
+SPECIES_JA	チオンジェン	총지엔
+SPECIES_JA	チコリータ	치코리타
+SPECIES_JA	チゴラス	티고라스
+SPECIES_JA	チャオブー	차오꿀
+SPECIES_JA	チャデス	차데스
+SPECIES_JA	チャーレム	요가램
+SPECIES_JA	チュリネ	치릴리
+SPECIES_JA	チョボマキ	쪼마리
+SPECIES_JA	チョロネコ	쌔비냥
+SPECIES_JA	チョンチー	초라기
+SPECIES_JA	チラチーノ	치라치노
+SPECIES_JA	チラーミィ	치라미
+SPECIES_JA	チリーン	치렁
+SPECIES_JA	チルタリス	파비코리
+SPECIES_JA	チルット	파비코
+SPECIES_JA	チヲハウハネ	땅을기는날개
+SPECIES_JA	ツタージャ	주리비얀
+SPECIES_JA	ツチニン	토중몬
+SPECIES_JA	ツツケラ	콕코구리
+SPECIES_JA	ツボツボ	단단지
+SPECIES_JA	ツンデツンデ	차곡차곡
+SPECIES_JA	ツンベアー	툰베어
+SPECIES_JA	テッカグヤ	철화구야
+SPECIES_JA	テッカニン	아이스크
+SPECIES_JA	テッシード	철시드
+SPECIES_JA	テッポウオ	총어
+SPECIES_JA	テツノイサハ	무쇠잎새
+SPECIES_JA	テツノイバラ	무쇠가시
+SPECIES_JA	テツノイワオ	무쇠암석
+SPECIES_JA	テツノカイナ	무쇠손
+SPECIES_JA	テツノカシラ	무쇠감투
+SPECIES_JA	テツノコウベ	무쇠머리
+SPECIES_JA	テツノツツミ	무쇠보따리
+SPECIES_JA	テツノドクガ	무쇠독나방
+SPECIES_JA	テツノブジン	무쇠무인
+SPECIES_JA	テツノワダチ	무쇠바퀴
+SPECIES_JA	テブリム	손지브림
+SPECIES_JA	テラキオン	테라키온
+SPECIES_JA	テラパゴス	테라파고스
+SPECIES_JA	テールナー	테르나
+SPECIES_JA	ディアルガ	디아루가
+SPECIES_JA	ディアンシー	디안시
+SPECIES_JA	ディグダ	디그다
+SPECIES_JA	ディンルー	딩루
+SPECIES_JA	デオキシス	테오키스
+SPECIES_JA	デカグース	형사구스
+SPECIES_JA	デカヌチャン	두드리짱
+SPECIES_JA	デスカーン	데스니칸
+SPECIES_JA	デスバーン	데스판
+SPECIES_JA	デスマス	데스마스
+SPECIES_JA	デデンネ	데덴네
+SPECIES_JA	デリバード	딜리버드
+SPECIES_JA	デルビル	델빌
+SPECIES_JA	デンジュモク	전수목
+SPECIES_JA	デンチュラ	전툴라
+SPECIES_JA	デンヂムシ	전지충이
+SPECIES_JA	デンリュウ	전룡
+SPECIES_JA	トゲキッス	토게키스
+SPECIES_JA	トゲチック	토게틱
+SPECIES_JA	トゲデマル	토게데마루
+SPECIES_JA	トゲピー	토게피
+SPECIES_JA	トサキント	콘치
+SPECIES_JA	トドグラー	씨레오
+SPECIES_JA	トドゼルガ	씨카이저
+SPECIES_JA	トドロクツキ	고동치는달
+SPECIES_JA	トランセル	단데기
+SPECIES_JA	トリデプス	바리톱스
+SPECIES_JA	トリトドン	트리토돈
+SPECIES_JA	トリミアン	트리미앙
+SPECIES_JA	トルネロス	토네로스
+SPECIES_JA	トロッゴン	탄차곤
+SPECIES_JA	トロピウス	트로피우스
+SPECIES_JA	ドオー	토오
+SPECIES_JA	ドガース	또가스
+SPECIES_JA	ドククラゲ	독파리
+SPECIES_JA	ドクケイル	독케일
+SPECIES_JA	ドクロッグ	독개굴
+SPECIES_JA	ドゴーム	노공룡
+SPECIES_JA	ドサイドン	거대코뿌리
+SPECIES_JA	ドジョッチ	미꾸리
+SPECIES_JA	ドダイトス	토대부기
+SPECIES_JA	ドッコラー	으랏차
+SPECIES_JA	ドテッコツ	토쇠골
+SPECIES_JA	ドデカバシ	왕큰부리
+SPECIES_JA	ドドゲザン	대도각참
+SPECIES_JA	ドヒドイデ	더시마사리
+SPECIES_JA	ドラパルト	드래펄트
+SPECIES_JA	ドラピオン	드래피온
+SPECIES_JA	ドラミドロ	드래캄
+SPECIES_JA	ドラメシヤ	드라꼰
+SPECIES_JA	ドリュウズ	몰드류
+SPECIES_JA	ドレディア	드레디어
+SPECIES_JA	ドロバンコ	머드나기
+SPECIES_JA	ドロンチ	드래런치
+SPECIES_JA	ドンカラス	돈크로우
+SPECIES_JA	ドンファン	코리갑
+SPECIES_JA	ドンメル	둔타
+SPECIES_JA	ドータクン	동탁군
+SPECIES_JA	ドードリオ	두트리오
+SPECIES_JA	ドードー	두두
+SPECIES_JA	ドーブル	루브도
+SPECIES_JA	ドーミラー	동미러
+SPECIES_JA	ナエトル	모부기
+SPECIES_JA	ナカヌチャン	벼리짱
+SPECIES_JA	ナゲキ	던지미
+SPECIES_JA	ナゲツケサル	내던숭이
+SPECIES_JA	ナゾノクサ	뚜벅쵸
+SPECIES_JA	ナックラー	톱치
+SPECIES_JA	ナッシー	나시
+SPECIES_JA	ナットレイ	너트령
+SPECIES_JA	ナマケロ	게을로
+SPECIES_JA	ナマコブシ	해무기
+SPECIES_JA	ナマズン	메깅
+SPECIES_JA	ナミイルカ	맨돌핀
+SPECIES_JA	ニダンギル	쌍검킬
+SPECIES_JA	ニドキング	니드킹
+SPECIES_JA	ニドクイン	니드퀸
+SPECIES_JA	ニドラン♀	니드런♀
+SPECIES_JA	ニドラン♂	니드런♂
+SPECIES_JA	ニドリーナ	니드리나
+SPECIES_JA	ニドリーノ	니드리노
+SPECIES_JA	ニャイキング	나이킹
+SPECIES_JA	ニャオニクス	냐오닉스
+SPECIES_JA	ニャオハ	나오하
+SPECIES_JA	ニャスパー	냐스퍼
+SPECIES_JA	ニャヒート	냐오히트
+SPECIES_JA	ニャビー	냐오불
+SPECIES_JA	ニャルマー	나옹마
+SPECIES_JA	ニャローテ	나로테
+SPECIES_JA	ニャース	나옹
+SPECIES_JA	ニューラ	포푸니
+SPECIES_JA	ニョロゾ	슈륙챙이
+SPECIES_JA	ニョロトノ	왕구리
+SPECIES_JA	ニョロボン	강챙이
+SPECIES_JA	ニョロモ	발챙이
+SPECIES_JA	ニンフィア	님피아
+SPECIES_JA	ヌイコグマ	포곰곰
+SPECIES_JA	ヌオー	누오
+SPECIES_JA	ヌケニン	껍질몬
+SPECIES_JA	ヌマクロー	늪짱이
+SPECIES_JA	ヌメイル	미끄네일
+SPECIES_JA	ヌメラ	미끄메라
+SPECIES_JA	ヌメルゴン	미끄래곤
+SPECIES_JA	ネイティ	네이티
+SPECIES_JA	ネイティオ	네이티오
+SPECIES_JA	ネオラント	네오라이트
+SPECIES_JA	ネギガナイト	창파나이트
+SPECIES_JA	ネクロズマ	네크로즈마
+SPECIES_JA	ネッコアラ	자말라
+SPECIES_JA	ネマシュ	자마슈
+SPECIES_JA	ネンドール	점토도리
+SPECIES_JA	ノクタス	밤선인
+SPECIES_JA	ノココッチ	노고고치
+SPECIES_JA	ノコッチ	노고치
+SPECIES_JA	ノズパス	코코파스
+SPECIES_JA	ノノクラゲ	들눈해
+SPECIES_JA	ハカドッグ	묘두기
+SPECIES_JA	ハガネール	강철톤
+SPECIES_JA	ハギギシリ	치갈기
+SPECIES_JA	ハクリュー	신뇽
+SPECIES_JA	ハスブレロ	로토스
+SPECIES_JA	ハスボー	연꽃몬
+SPECIES_JA	ハッサム	핫삼
+SPECIES_JA	ハトーボー	유토브
+SPECIES_JA	ハネッコ	통통코
+SPECIES_JA	ハハコモリ	모아머
+SPECIES_JA	ハバタクカミ	날개치는머리
+SPECIES_JA	ハピナス	해피너스
+SPECIES_JA	ハブネーク	세비퍼
+SPECIES_JA	ハヤシガメ	수풀부기
+SPECIES_JA	ハラバリー	찌리배리
+SPECIES_JA	ハリテヤマ	하리뭉
+SPECIES_JA	ハリボーグ	도치보구
+SPECIES_JA	ハリマロン	도치마론
+SPECIES_JA	ハリーセン	침바루
+SPECIES_JA	ハリーマン	장침바루
+SPECIES_JA	ハルクジラ	우락고래
+SPECIES_JA	ハンテール	헌테일
+SPECIES_JA	ハーデリア	하데리어
+SPECIES_JA	バイウールー	배우르
+SPECIES_JA	バイバニラ	배바닐라
+SPECIES_JA	バウッツェル	바우첼
+SPECIES_JA	バオッキー	바오키
+SPECIES_JA	バオップ	바오프
+SPECIES_JA	バクオング	폭음룡
+SPECIES_JA	バクガメス	폭거북스
+SPECIES_JA	バクフーン	블레이범
+SPECIES_JA	バクーダ	폭타
+SPECIES_JA	バケッチャ	호바귀
+SPECIES_JA	バサギリ	사마자르
+SPECIES_JA	バシャーモ	번치코
+SPECIES_JA	バスラオ	배쓰나이
+SPECIES_JA	バタフリー	버터플
+SPECIES_JA	バチュル	파쪼옥
+SPECIES_JA	バチンウニ	찌르성게
+SPECIES_JA	バチンキー	채키몽
+SPECIES_JA	バッフロン	버프론
+SPECIES_JA	バドレックス	버드렉스
+SPECIES_JA	バニプッチ	바닐프티
+SPECIES_JA	バニリッチ	바닐리치
+SPECIES_JA	バネブー	피그점프
+SPECIES_JA	バリコオル	마임꽁꽁
+SPECIES_JA	バリヤード	마임맨
+SPECIES_JA	バルキー	배루키
+SPECIES_JA	バルジーナ	버랜지나
+SPECIES_JA	バルチャイ	벌차이
+SPECIES_JA	バルビート	볼비트
+SPECIES_JA	バンギラス	마기라스
+SPECIES_JA	バンバドロ	만마드
+SPECIES_JA	パウワウ	쥬쥬
+SPECIES_JA	パオジアン	파오젠
+SPECIES_JA	パチリス	파치리스
+SPECIES_JA	パッチラゴン	파치래곤
+SPECIES_JA	パッチルドン	파치르돈
+SPECIES_JA	パッチール	얼루기
+SPECIES_JA	パピモッチ	쫀도기
+SPECIES_JA	パフュートン	퍼퓨돈
+SPECIES_JA	パモ	빠모
+SPECIES_JA	パモット	빠모트
+SPECIES_JA	パラス	파라스
+SPECIES_JA	パラセクト	파라섹트
+SPECIES_JA	パルキア	펄기아
+SPECIES_JA	パルシェン	파르셀
+SPECIES_JA	パルスワン	펄스멍
+SPECIES_JA	パンプジン	펌킨인
+SPECIES_JA	パーモット	빠르모트
+SPECIES_JA	パールル	진주몽
+SPECIES_JA	ヒコザル	불꽃숭이
+SPECIES_JA	ヒトカゲ	파이리
+SPECIES_JA	ヒトツキ	단칼빙
+SPECIES_JA	ヒトデマン	별가사리
+SPECIES_JA	ヒトモシ	불켜미
+SPECIES_JA	ヒドイデ	시마사리
+SPECIES_JA	ヒノアラシ	브케인
+SPECIES_JA	ヒノヤコマ	불화살빈
+SPECIES_JA	ヒバニー	염버니
+SPECIES_JA	ヒヒダルマ	불비달마
+SPECIES_JA	ヒポポタス	히포포타스
+SPECIES_JA	ヒマナッツ	해너츠
+SPECIES_JA	ヒメグマ	깜지곰
+SPECIES_JA	ヒメンカ	꼬모카
+SPECIES_JA	ヒヤッキー	앗차키
+SPECIES_JA	ヒヤップ	앗차프
+SPECIES_JA	ヒラヒナ	하느라기
+SPECIES_JA	ヒンバス	빈티나
+SPECIES_JA	ヒードラン	히드런
+SPECIES_JA	ビクティニ	비크티니
+SPECIES_JA	ビッパ	비버니
+SPECIES_JA	ビビヨン	비비용
+SPECIES_JA	ビブラーバ	비브라바
+SPECIES_JA	ビリジオン	비리디온
+SPECIES_JA	ビリリダマ	찌리리공
+SPECIES_JA	ビークイン	비퀸
+SPECIES_JA	ビーダル	비버통
+SPECIES_JA	ビードル	뿔충이
+SPECIES_JA	ピィ	삐
+SPECIES_JA	ピカチュウ	피카츄
+SPECIES_JA	ピクシー	픽시
+SPECIES_JA	ピジョット	피죤투
+SPECIES_JA	ピジョン	피죤
+SPECIES_JA	ピチュー	피츄
+SPECIES_JA	ピッピ	삐삐
+SPECIES_JA	ピンプク	핑복
+SPECIES_JA	ファイアロー	파이어로
+SPECIES_JA	ファイヤー	파이어
+SPECIES_JA	フィオネ	피오네
+SPECIES_JA	フェローチェ	페로코체
+SPECIES_JA	フォクスライ	폭슬라이
+SPECIES_JA	フォッコ	푸호꼬
+SPECIES_JA	フォレトス	쏘콘
+SPECIES_JA	フカマル	딥상어동
+SPECIES_JA	フクスロー	빼미스로우
+SPECIES_JA	フシギソウ	이상해풀
+SPECIES_JA	フシギダネ	이상해씨
+SPECIES_JA	フシギバナ	이상해꽃
+SPECIES_JA	フシデ	마디네
+SPECIES_JA	フタチマル	쌍검자비
+SPECIES_JA	フライゴン	플라이곤
+SPECIES_JA	フラエッテ	플라엣테
+SPECIES_JA	フラベベ	플라베베
+SPECIES_JA	フラージェス	플라제스
+SPECIES_JA	フリーザー	프리져
+SPECIES_JA	フリージオ	프리지오
+SPECIES_JA	フレフワン	프레프티르
+SPECIES_JA	フローゼル	플로젤
+SPECIES_JA	フワライド	둥실라이드
+SPECIES_JA	フワンテ	흔들풍손
+SPECIES_JA	フーディン	후딘
+SPECIES_JA	フーパ	후파
+SPECIES_JA	ブイゼル	브이젤
+SPECIES_JA	ブニャット	몬냥이
+SPECIES_JA	ブビィ	마그비
+SPECIES_JA	ブラッキー	블래키
+SPECIES_JA	ブリガロン	브리가론
+SPECIES_JA	ブリザポス	블리자포스
+SPECIES_JA	ブリジュラス	브리두라스
+SPECIES_JA	ブリムオン	브리무음
+SPECIES_JA	ブルンゲル	탱탱겔
+SPECIES_JA	ブルー	블루
+SPECIES_JA	ブロスター	블로스터
+SPECIES_JA	ブロロローム	부르르룸
+SPECIES_JA	ブロロン	부르롱
+SPECIES_JA	ブースター	부스터
+SPECIES_JA	ブーバー	마그마
+SPECIES_JA	ブーバーン	마그마번
+SPECIES_JA	ブーピッグ	피그킹
+SPECIES_JA	プクリン	푸크린
+SPECIES_JA	プテラ	프테라
+SPECIES_JA	ププリン	푸푸린
+SPECIES_JA	プラスル	플러시
+SPECIES_JA	プリン	푸린
+SPECIES_JA	プルリル	탱그릴
+SPECIES_JA	プロトーガ	프로토가
+SPECIES_JA	ヘイガニ	가재군
+SPECIES_JA	ヘイラッシャ	어써러셔
+SPECIES_JA	ヘラクロス	헤라크로스
+SPECIES_JA	ヘルガー	헬가
+SPECIES_JA	ベイリーフ	베이리프
+SPECIES_JA	ベトベター	질퍽이
+SPECIES_JA	ベトベトン	질뻐기
+SPECIES_JA	ベベノム	베베놈
+SPECIES_JA	ベラカス	베라카스
+SPECIES_JA	ベロバー	메롱꿍
+SPECIES_JA	ベロベルト	내룸벨트
+SPECIES_JA	ベロリンガ	내루미
+SPECIES_JA	ペラップ	페라페
+SPECIES_JA	ペリッパー	패리퍼
+SPECIES_JA	ペルシアン	페르시온
+SPECIES_JA	ペロッパフ	나룸퍼프
+SPECIES_JA	ペロリーム	나루림
+SPECIES_JA	ペンドラー	펜드라
+SPECIES_JA	ホイーガ	휠구
+SPECIES_JA	ホウオウ	칠색조
+SPECIES_JA	ホエルオー	고래왕
+SPECIES_JA	ホエルコ	고래왕자
+SPECIES_JA	ホゲータ	뜨아거
+SPECIES_JA	ホシガリス	탐리스
+SPECIES_JA	ホルビー	파르빗
+SPECIES_JA	ホルード	파르토
+SPECIES_JA	ホーホー	부우부
+SPECIES_JA	ボクレー	나목령
+SPECIES_JA	ボスゴドラ	보스로라
+SPECIES_JA	ボチ	망망이
+SPECIES_JA	ボルケニオン	볼케니온
+SPECIES_JA	ボルトロス	볼트로스
+SPECIES_JA	ボーマンダ	보만다
+SPECIES_JA	ポカブ	뚜꾸리
+SPECIES_JA	ポチエナ	포챠나
+SPECIES_JA	ポッタイシ	팽태자
+SPECIES_JA	ポッチャマ	팽도리
+SPECIES_JA	ポットデス	포트데스
+SPECIES_JA	ポッポ	구구
+SPECIES_JA	ポニータ	포니타
+SPECIES_JA	ポポッコ	두코
+SPECIES_JA	ポリゴン	폴리곤
+SPECIES_JA	ポリゴン２	폴리곤2
+SPECIES_JA	ポリゴンｚ	폴리곤Z
+SPECIES_JA	ポワルン	캐스퐁
+SPECIES_JA	マイナン	마이농
+SPECIES_JA	マギアナ	마기아나
+SPECIES_JA	マクノシタ	마크탕
+SPECIES_JA	マグカルゴ	마그카르고
+SPECIES_JA	マグマッグ	마그마그
+SPECIES_JA	マグマラシ	마그케인
+SPECIES_JA	マケンカニ	오기지게
+SPECIES_JA	マシェード	마셰이드
+SPECIES_JA	マシマシラ	이야후
+SPECIES_JA	マスカーニャ	마스카나
+SPECIES_JA	マスキッパ	무스틈니
+SPECIES_JA	マタドガス	또도가스
+SPECIES_JA	マダツボミ	모다피
+SPECIES_JA	マッギョ	메더
+SPECIES_JA	マッシブーン	매시붕
+SPECIES_JA	マッスグマ	직구리
+SPECIES_JA	マナフィ	마나피
+SPECIES_JA	マニューラ	포푸니라
+SPECIES_JA	マネネ	흉내내
+SPECIES_JA	マフィティフ	마피티프
+SPECIES_JA	マフォクシー	마폭시
+SPECIES_JA	マホイップ	마휘핑
+SPECIES_JA	マホミル	마빌크
+SPECIES_JA	ママンボウ	맘복치
+SPECIES_JA	マメバッタ	콩알뚜기
+SPECIES_JA	マメパト	콩둘기
+SPECIES_JA	マユルド	카스쿤
+SPECIES_JA	マラカッチ	마라카치
+SPECIES_JA	マリル	마릴
+SPECIES_JA	マリルリ	마릴리
+SPECIES_JA	マルノーム	꿀꺽몬
+SPECIES_JA	マルマイン	붐볼
+SPECIES_JA	マルヤクデ	다태우지네
+SPECIES_JA	マンキー	망키
+SPECIES_JA	マンタイン	만타인
+SPECIES_JA	マンムー	맘모꾸리
+SPECIES_JA	マーイーカ	오케이징
+SPECIES_JA	マーシャドー	마샤도
+SPECIES_JA	ミカルゲ	화강돌
+SPECIES_JA	ミガルーサ	가비루사
+SPECIES_JA	ミジュマル	수댕이
+SPECIES_JA	ミズゴロウ	물짱이
+SPECIES_JA	ミツハニー	세꿀버리
+SPECIES_JA	ミニリュウ	미뇽
+SPECIES_JA	ミニーブ	미니브
+SPECIES_JA	ミネズミ	보르쥐
+SPECIES_JA	ミノマダム	도롱마담
+SPECIES_JA	ミノムッチ	도롱충이
+SPECIES_JA	ミブリム	몸지브림
+SPECIES_JA	ミミズズ	꿈트렁
+SPECIES_JA	ミミッキュ	따라큐
+SPECIES_JA	ミミロップ	이어롭
+SPECIES_JA	ミミロル	이어롤
+SPECIES_JA	ミュウ	뮤
+SPECIES_JA	ミュウツー	뮤츠
+SPECIES_JA	ミライドン	미라이돈
+SPECIES_JA	ミルタンク	밀탱크
+SPECIES_JA	ミルホッグ	보르그
+SPECIES_JA	ミロカロス	밀로틱
+SPECIES_JA	ムウマ	무우마
+SPECIES_JA	ムウマージ	무우마직
+SPECIES_JA	ムクバード	찌르버드
+SPECIES_JA	ムクホーク	찌르호크
+SPECIES_JA	ムゲンダイナ	무한다이노
+SPECIES_JA	ムシャーナ	몽얌나
+SPECIES_JA	ムチュール	뽀뽀라
+SPECIES_JA	ムックル	찌르꼬
+SPECIES_JA	ムンナ	몽나
+SPECIES_JA	ムーランド	바랜드
+SPECIES_JA	メェークル	메이클
+SPECIES_JA	メガニウム	메가니움
+SPECIES_JA	メガヤンマ	메가자리
+SPECIES_JA	メグロコ	깜눈크
+SPECIES_JA	メタグロス	메타그로스
+SPECIES_JA	メタモン	메타몽
+SPECIES_JA	メタング	메탕구
+SPECIES_JA	メッソン	울머기
+SPECIES_JA	メテノ	메테노
+SPECIES_JA	メノクラゲ	왕눈해
+SPECIES_JA	メブキジカ	바라철록
+SPECIES_JA	メラルバ	활화르바
+SPECIES_JA	メリープ	메리프
+SPECIES_JA	メルタン	멜탄
+SPECIES_JA	メルメタル	멜메탈
+SPECIES_JA	メレシー	멜리시
+SPECIES_JA	メロエッタ	메로엣타
+SPECIES_JA	モウカザル	파이숭이
+SPECIES_JA	モクロー	나몰빼미
+SPECIES_JA	モグリュー	두더류
+SPECIES_JA	モココ	보송송
+SPECIES_JA	モジャンボ	덩쿠림보
+SPECIES_JA	モスノウ	모스노우
+SPECIES_JA	モトトカゲ	모토마
+SPECIES_JA	モノズ	모노두
+SPECIES_JA	モモワロウ	복숭악동
+SPECIES_JA	モルフォン	도나리
+SPECIES_JA	モルペコ	모르페코
+SPECIES_JA	モロバレル	뽀록나
+SPECIES_JA	モンジャラ	덩쿠리
+SPECIES_JA	モンメン	소미안
+SPECIES_JA	ヤクデ	태우지네
+SPECIES_JA	ヤジロン	오뚝군
+SPECIES_JA	ヤトウモリ	야도뇽
+SPECIES_JA	ヤドキング	야도킹
+SPECIES_JA	ヤドラン	야도란
+SPECIES_JA	ヤドン	야돈
+SPECIES_JA	ヤナッキー	야나키
+SPECIES_JA	ヤナップ	야나프
+SPECIES_JA	ヤバソチャ	그우린차
+SPECIES_JA	ヤバチャ	데인차
+SPECIES_JA	ヤブクロン	깨봉이
+SPECIES_JA	ヤミカラス	니로우
+SPECIES_JA	ヤミラミ	깜까미
+SPECIES_JA	ヤヤコマ	화살꼬빈
+SPECIES_JA	ヤルキモノ	발바로
+SPECIES_JA	ヤレユータン	하랑우탄
+SPECIES_JA	ヤングース	영구스
+SPECIES_JA	ヤンチャム	판짱
+SPECIES_JA	ヤンヤンマ	왕자리
+SPECIES_JA	ユキカブリ	눈쓰개
+SPECIES_JA	ユキノオー	눈설왕
+SPECIES_JA	ユキハミ	누니머기
+SPECIES_JA	ユキメノコ	눈여아
+SPECIES_JA	ユキワラシ	눈꼬마
+SPECIES_JA	ユクシー	유크시
+SPECIES_JA	ユニラン	유니란
+SPECIES_JA	ユレイドル	릴리요
+SPECIES_JA	ユンゲラー	윤겔라
+SPECIES_JA	ヨクバリス	요씽리스
+SPECIES_JA	ヨノワール	야느와르몽
+SPECIES_JA	ヨマワル	해골몽
+SPECIES_JA	ヨルノズク	야부엉
+SPECIES_JA	ヨワシ	약어리
+SPECIES_JA	ヨーギラス	애버라스
+SPECIES_JA	ヨーテリー	요테리
+SPECIES_JA	ライコウ	라이코
+SPECIES_JA	ライチュウ	라이츄
+SPECIES_JA	ライボルト	썬더볼트
+SPECIES_JA	ラウドボーン	라우드본
+SPECIES_JA	ラクライ	썬더라이
+SPECIES_JA	ラグラージ	대짱이
+SPECIES_JA	ラッキー	럭키
+SPECIES_JA	ラッタ	레트라
+SPECIES_JA	ラティアス	라티아스
+SPECIES_JA	ラティオス	라티오스
+SPECIES_JA	ラビフット	래비풋
+SPECIES_JA	ラフレシア	라플레시아
+SPECIES_JA	ラブカス	사랑동이
+SPECIES_JA	ラブトロス	러브로스
+SPECIES_JA	ラプラス	라프라스
+SPECIES_JA	ラムパルド	램펄드
+SPECIES_JA	ラランテス	라란티스
+SPECIES_JA	ラルトス	랄토스
+SPECIES_JA	ランクルス	란쿨루스
+SPECIES_JA	ランターン	랜턴
+SPECIES_JA	ランドロス	랜드로스
+SPECIES_JA	ランプラー	램프라
+SPECIES_JA	リオル	리오르
+SPECIES_JA	リキキリン	키키링
+SPECIES_JA	リククラゲ	육파리
+SPECIES_JA	リグレー	리그레
+SPECIES_JA	リザード	리자드
+SPECIES_JA	リザードン	리자몽
+SPECIES_JA	リリーラ	릴링
+SPECIES_JA	リングマ	링곰
+SPECIES_JA	リーシャン	랑딸랑
+SPECIES_JA	リーフィア	리피아
+SPECIES_JA	ルカリオ	루카리오
+SPECIES_JA	ルガルガン	루가루암
+SPECIES_JA	ルギア	루기아
+SPECIES_JA	ルクシオ	럭시오
+SPECIES_JA	ルチャブル	루차불
+SPECIES_JA	ルナアーラ	루나아라
+SPECIES_JA	ルナトーン	루나톤
+SPECIES_JA	ルリリ	루리리
+SPECIES_JA	ルンパッパ	로파파
+SPECIES_JA	ルージュラ	루주라
+SPECIES_JA	レアコイル	레어코일
+SPECIES_JA	レイスポス	레이스포스
+SPECIES_JA	レシラム	레시라무
+SPECIES_JA	レジアイス	레지아이스
+SPECIES_JA	レジエレキ	레지에레키
+SPECIES_JA	レジギガス	레지기가스
+SPECIES_JA	レジスチル	레지스틸
+SPECIES_JA	レジドラゴ	레지드래고
+SPECIES_JA	レジロック	레지락
+SPECIES_JA	レックウザ	레쿠쟈
+SPECIES_JA	レディアン	레디안
+SPECIES_JA	レディバ	레디바
+SPECIES_JA	レドームシ	레돔벌레
+SPECIES_JA	レパルダス	레파르다스
+SPECIES_JA	レントラー	렌트라
+SPECIES_JA	ロコン	식스테일
+SPECIES_JA	ロズレイド	로즈레이드
+SPECIES_JA	ロゼリア	로젤리아
+SPECIES_JA	ロトム	로토무
+SPECIES_JA	ローブシン	노보청
+SPECIES_JA	ワカシャモ	영치코
+SPECIES_JA	ワシボン	수리둥보
+SPECIES_JA	ワタシラガ	백솜모카
+SPECIES_JA	ワタッコ	솜솜코
+SPECIES_JA	ワッカネズミ	두리쥐
+SPECIES_JA	ワナイダー	트래피더
+SPECIES_JA	ワニノコ	리아코
+SPECIES_JA	ワルビアル	악비아르
+SPECIES_JA	ワルビル	악비르
+SPECIES_JA	ワンパチ	멍파치
+SPECIES_JA	ワンリキー	알통몬

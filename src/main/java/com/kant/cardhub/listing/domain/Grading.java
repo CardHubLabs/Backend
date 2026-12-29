@@ -24,13 +24,27 @@ public class Grading {
     @JsonCreator
     public Grading(@JsonProperty("company") String company, @JsonProperty("grade") String grade,
                    @JsonProperty("label") String label, @JsonProperty("certNumber") String certNumber) {
-        this.company=clean(company); this.grade=clean(grade); this.label=clean(label);
+        this.company=clean(company); this.grade=clean(grade); this.label=canonicalLabel(company,label);
         this.certNumber=clean(certNumber);
         if (this.certNumber!=null && this.certNumber.startsWith("#")) this.certNumber=clean(this.certNumber.substring(1));
         validateGrade(this.company,this.grade);
         if (this.label!=null && this.label.length()>50) throw new IllegalArgumentException("감정 라벨은 50자 이하입니다.");
         if (("PSA".equals(this.company) && this.certNumber==null) || (this.certNumber!=null && !this.certNumber.matches("[0-9]{6,10}")))
             throw new IllegalArgumentException("감정 인증번호는 6~10자리 숫자여야 합니다. PSA는 인증번호가 필수입니다.");
+    }
+    public static String canonicalLabel(String company,String input) {
+        String text=clean(input);
+        if(text==null) return null;
+        text=text.replaceAll("\\s+"," ");
+        String words=text.toUpperCase(java.util.Locale.ROOT).replaceAll("젬\\s*민트","GEM MINT")
+                .replace("민트","MINT").replace("프리스틴","PRISTINE").replaceAll("블랙\\s*라벨","BLACK LABEL");
+        String names=java.util.Arrays.stream(words.split("[\\s/+-]+"))
+                .filter(w->!w.matches("PSA|BGS|BECKETT|CGC|SGC|10|[1-9](\\.5)?|GEM|GM|MT|MINT|NM|NEAR|EX|EXCELLENT|VG|VERY|GOOD|GD|FAIR|FR|POOR|PR|AUTH|AUTHENTIC|ALTERED"))
+                .collect(java.util.stream.Collectors.joining(" "));
+        if(names.isBlank()) return null;
+        if(names.matches("BLACK( (LABEL|PRISTINE))*")) return "Black Label";
+        if(names.matches("PRISTINE( PRISTINE)*")) return "CGC".equals(company)||"SGC".equals(company)?"Pristine":null;
+        return text;
     }
     public String getCompany(){return company;} public String getGrade(){return grade;}
     public String getLabel(){return label;} public String getCertNumber(){return certNumber;}

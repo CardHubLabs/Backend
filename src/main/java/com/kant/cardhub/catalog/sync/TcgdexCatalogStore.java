@@ -98,7 +98,7 @@ public class TcgdexCatalogStore {
                 JOIN tcgdex_control t ON t.pilot_started AND t.backfill_after<=?
                 WHERE NOT s.is_digital AND c.card_id IS NOT NULL AND c.next_fetch_at<=?
                   AND (c.details_fetched_at IS NULL OR EXISTS (
-                    SELECT 1 FROM cards x WHERE x.id=c.card_id AND (x.rarity IS NULL OR x.category IS NULL OR x.detail_status='REVIEW')))
+                    SELECT 1 FROM cards x WHERE x.id=c.card_id AND (x.category IS NULL AND x.detail_status<>'REVIEW')))
                 ORDER BY c.next_fetch_at,c.language,c.source_id LIMIT 1
                 """,(rs,n)->new Task(Kind.CARD,rs.getString(1),rs.getString(2),rs.getInt(3)),now(),now());
         if(due.isEmpty()) return null;
@@ -364,7 +364,7 @@ public class TcgdexCatalogStore {
         jdbc.update("UPDATE cards SET detail_status=?,image_url=COALESCE(?,image_url),thumbnail_url=COALESCE(?,thumbnail_url) WHERE id=?",
             reviews==0?"READY":"REVIEW",image==null?null:image+"/high.webp",image==null?null:image+"/low.webp",card);
         jdbc.update("UPDATE tcgdex_cards SET next_fetch_at=?,details_fetched_at=?,requested=false,failures=0,last_error=NULL WHERE language=? AND source_id=?",
-            future(Duration.ofDays(1)),now(),language,id);
+            future(Duration.ofDays(reviews>0?30:1)),now(),language,id);
         prices.checked(card);
         return new Outcome(1,reviews);
     }

@@ -35,6 +35,10 @@ public final class OnePieceSnapshot {
                 reviews.add(new Review(null, "Missing or invalid card number, image ID, name or set", payload));
                 continue;
             }
+            if ("OP05-067".equals(number) && "OP09-051_p2".equals(imageId) && name.contains("Buggy")) {
+                reviews.add(new Review(imageId,"Mismatched OP09-051 card number",payload));
+                continue;
+            }
             String key = source.category() + ":" + source.setCode() + ":" + (number == null ? "" : number) + ":" + imageId;
             if (key.length() > 500) {
                 reviews.add(new Review(null, "Source key exceeds limit", payload));
@@ -53,7 +57,7 @@ public final class OnePieceSnapshot {
                     : number != null && imageId.equalsIgnoreCase(number) ? "NORMAL" : "UNKNOWN";
             String print = normalized.matches(".*\\b(holo|foil)\\b.*") ? "HOLO" : "UNKNOWN";
             ObjectNode attributes = mapper.createObjectNode();
-            for (String field : List.of("date_scraped", "don_id", "optcg_don_name", "set_id", "set_name")) {
+            for (String field : List.of("date_scraped", "don_id", "optcg_don_name", "card_color","card_cost","card_type","set_id", "set_name")) {
                 JsonNode value = row.get(field);
                 if (value != null && !value.isNull()) attributes.set(field, value);
             }

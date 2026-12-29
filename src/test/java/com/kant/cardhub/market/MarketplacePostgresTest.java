@@ -74,7 +74,7 @@ class MarketplacePostgresTest {
 
     @Test
     @Transactional
-    void catalogPriceRangeUsesTheLowestPublicAsk() {
+    void catalogPriceRangeFiltersBeforeSelectingTheLowestPublicAsk() {
         jdbc.update("UPDATE listings SET status = 'HIDDEN' WHERE card_variant_id = ? AND status = 'ACTIVE'", VARIANT);
         UUID seller = user();
         Instant now = Instant.now();
@@ -87,7 +87,10 @@ class MarketplacePostgresTest {
         var matching = catalog.cards(null, GameCode.POKEMON, "4/102", null, null, true, 2000L, 3000L, "price-asc", 0, 1);
         assertThat(matching.items()).singleElement().satisfies(card -> assertThat(card.activeLowestAsk()).isEqualTo(2500L));
         var aboveLowest = catalog.cards(null, GameCode.POKEMON, "4/102", null, null, true, 4000L, 6000L, "price-desc", 0, 1);
-        assertThat(aboveLowest.items()).isEmpty();
+        assertThat(aboveLowest.items()).singleElement().satisfies(card -> {
+            assertThat(card.activeLowestAsk()).isEqualTo(5000L);
+            assertThat(card.activeAsks()).extracting("price").containsOnly(5000L);
+        });
     }
 
     @Test
@@ -304,7 +307,7 @@ class MarketplacePostgresTest {
     @Test
     void onePiecePriceIsReusedFromTheSameSnapshot() {
         var node=mapper.createObjectNode();
-        node.put("card_set_id","OPTEST-001").put("card_image_id","OPTEST-001").put("card_name","Test card").put("market_price",2.23).put("date_scraped",LocalDate.now().toString());
+        node.put("card_set_id","OPTEST-001").put("card_image_id","OPTEST-001").put("card_name","Test card").put("market_price",2.23).put("date_scraped",LocalDate.now(java.time.ZoneOffset.UTC).toString());
         var snapshot=new OnePieceSourceClient.Snapshot(List.of(new OnePieceSourceClient.SourceRow("set","OP-MARKET","Set",node)),1,0);
         var prepared=OnePieceSnapshot.prepare(snapshot,mapper);
         UUID run=onePiece.start();onePiece.apply(run,snapshot,prepared);

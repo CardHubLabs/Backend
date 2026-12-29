@@ -28,6 +28,7 @@ public class PriceGuide {
 
     // All four fields null means raw, condition unspecified. It never matches a specific condition.
     public record Key(String condition, String gradingCompany, String grade, String label) {
+        public Key { if(gradingCompany!=null) label=Grading.canonicalLabel(gradingCompany,label); }
         String segment() {
             if (gradingCompany==null && grade==null && label==null)
                 return condition==null ? "*" : CardCondition.valueOf(condition).name();

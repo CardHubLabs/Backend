@@ -17,6 +17,7 @@ public final class CatalogView {
     public record Set(UUID id, UUID gameId, String name, String code, LocalDate releasedAt) {}
     public record Pack(String key, GameCode gameCode, String nameKo, List<UUID> setIds, List<PackEdition> editions) {}
     public record PackEdition(CardLanguage language, List<UUID> setIds, long cardCount, long listedCardCount) {}
+    public record OtherAsk(UUID variantId, CardLanguage language,long price,long count) {}
     public record EditionAsk(CardLanguage language, long price, UUID variantId) {}
     public record PrintingEdition(CardLanguage language, UUID cardId, UUID variantId, boolean sellerDeclared, UUID officialVariantId) {
         public PrintingEdition(CardLanguage language, UUID cardId, UUID variantId) {
@@ -41,7 +42,7 @@ public final class CatalogView {
             String setNameKo,
             List<EditionAsk> activeAsks,
             UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName, String category, String energyType,
-            com.kant.cardhub.market.reference.ReferencePriceStore.Quote referencePrice
+            com.kant.cardhub.market.reference.ReferencePriceStore.Quote referencePrice, List<OtherAsk> otherAsks, List<String> colors, Integer cost, String cardType
     ) {}
     public record Variant(
             UUID id,

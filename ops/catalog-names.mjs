@@ -30,6 +30,9 @@ for (const [id, meta] of Object.entries(read("scripts/ptcg-en-meta.json"))) {
 // Verified printed names indexed by both the credited illustrator and the full localized card name.
 const credits = new Set(Object.values(read("scripts/ptcg-ko.json")).filter(c => normalize(c.illustrator))
     .map(c => normalize(c.illustrator) + "|" + c.name));
+for (const entry of Object.values(read("scripts/pokemon-ko.json"))) {
+  if(entry.ja && entry.ko) add("SPECIES_JA",entry.ja,entry.ko);
+}
 for (const [name, {ko}] of Object.entries(read("scripts/pokemon-ko.json"))) {
   for (const suffix of ["", " ex", " V", " VMAX", " VSTAR", " GX"]) {
     const translated = pokemonName(name + suffix);
@@ -46,7 +49,7 @@ for (const [set,groups] of Object.entries(ranges.sets)) {
   }
 }
 for (const [game, words] of Object.entries(read("lib/search-names.json"))) {
-  for (const [key, english] of Object.entries(words)) add(game, key, english);
+  for (const [key, english] of Object.entries(words)) if (key !== "낙원드래고나" || english !== "stellar crown") add(game, key, english);
 }
 const lines = [...names].filter(([, name]) => name).map(([id,name]) => id + "\t" + name).sort();
 writeFileSync(output, lines.join("\n") + "\n");
