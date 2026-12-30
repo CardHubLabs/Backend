@@ -19,8 +19,17 @@ import java.util.UUID;
 
 public interface ListingRepository extends JpaRepository<Listing, UUID> {
 
+    @Query("select l.sellerId from Listing l where l.id=:id")
+    Optional<UUID> sellerOf(UUID id);
+
     @Query("select u.shopPaused from User u where u.id=:seller")
     boolean paused(UUID seller);
+
+    @Query(value="select not exists(select 1 from available_listings where id=:id)",nativeQuery=true)
+    boolean unavailable(UUID id);
+
+    @Query(value="select id from listings where id in (:ids) and id not in (select id from available_listings)",nativeQuery=true)
+    java.util.Set<UUID> unavailableIds(java.util.Collection<UUID> ids);
 
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically=true)
     @Query(value="""
@@ -37,7 +46,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
         FROM listings l WHERE l.grading_company=:company AND l.grading_cert_number=:number AND l.id<>:excluded
          AND (l.status IN ('ACTIVE','RESERVED','HIDDEN') OR (l.status='SOLD' AND EXISTS (
              SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id
-             WHERE i.listing_id=l.id AND o.status NOT IN ('CONFIRMED','REFUNDED','CANCELED'))))
+             WHERE i.listing_id=l.id AND o.status NOT IN ('CONFIRMED','REFUNDED','CANCELLED'))))
         """;
     @Query(value="SELECT EXISTS(SELECT 1 "+ OPEN_CERT +" AND l.seller_id=:seller)",nativeQuery=true)
     boolean certificateListed(String company, String number, UUID excluded, UUID seller);
@@ -47,17 +56,26 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
             + OPEN_CERT + " AND l.seller_id<>:seller ON CONFLICT DO NOTHING",nativeQuery=true)
     int flagOtherSellers(String company, String number, UUID excluded, UUID seller);
 
+    interface ReviewerTotal { UUID getSellerId(); long getReviewers(); }
+    @Query(value="""
+        select seller_id as "sellerId",count(distinct buyer_id) as reviewers from public_reviews
+        where seller_id in (:sellers) group by seller_id
+        """,nativeQuery=true)
+    List<ReviewerTotal> reviewers(java.util.Collection<UUID> sellers);
+
     interface SellerStats {
         String getNickname();
         Double getRating();
         long getReviewCount();
+        long getReviewerCount();
         long getSales();
     }
 
     @Query(value="""
         select u.nickname as nickname,
-          (select avg(rating) from reviews where seller_id=u.id) as rating,
-          (select count(*) from reviews where seller_id=u.id) as "reviewCount",
+          (select avg(rating) from public_reviews where seller_id=u.id) as rating,
+          (select count(*) from public_reviews where seller_id=u.id) as "reviewCount",
+          (select count(distinct buyer_id) from public_reviews where seller_id=u.id) as "reviewerCount",
           (select count(*) from orders where seller_id=u.id and status='CONFIRMED') as sales
         from users u where u.id=:seller
         """,nativeQuery=true)
@@ -66,7 +84,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
     String PUBLIC_SEARCH = """
             from Listing l where l.status = :status
               and l.moderationStatus = :moderationStatus
-              and exists (select u.id from User u where u.id=l.sellerId and not u.shopPaused and u.status=com.kant.cardhub.user.domain.UserStatus.ACTIVE)
+              and exists (select a.id from AvailableListing a where a.id=l.id)
               and (:cardVariantId is null or l.cardVariantId = :cardVariantId)
               and (:minPrice is null or l.price >= :minPrice)
               and (:maxPrice is null or l.price <= :maxPrice)
@@ -74,6 +92,9 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
               and (:grade is null or l.grading.grade = :grade)
               and (:freeShipping = false or l.shippingFee = 0)
               and (:photoOnly = false or exists (select i.id from ListingImage i where i.listingId = l.id))
+              and (:conditionRank<0 or case cast(l.cardCondition as String)
+                  when 'MINT' then 0 when 'NEAR_MINT' then 1 when 'LIGHT_PLAYED' then 2
+                  when 'MODERATELY_PLAYED' then 3 when 'HEAVILY_PLAYED' then 4 else 5 end <= :conditionRank)
               and (:tier is null or :tier = case
                   when l.grading.company is null then 'RAW'
                   when l.grading.company = 'PSA' and l.grading.grade = '10' then 'PSA_10'
@@ -87,8 +108,12 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
     @Query(value = """
             select l as listing,
                    (select u.nickname from User u where u.id = l.sellerId) as sellerNickname,
-                   (select avg(r.rating) from Review r where r.sellerId = l.sellerId) as sellerRating,
-                   (select count(r.id) from Review r where r.sellerId = l.sellerId) as sellerReviewCount,
+                   (select avg(r.rating) from Review r where r.sellerId = l.sellerId and r.hiddenAt is null
+                       and exists (select z.id from CommerceOrder z where z.id=r.orderId and z.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)) as sellerRating,
+                   (select count(r.id) from Review r where r.sellerId = l.sellerId and r.hiddenAt is null
+                       and exists (select z.id from CommerceOrder z where z.id=r.orderId and z.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)) as sellerReviewCount,
+                   (select count(distinct r.buyerId) from Review r where r.sellerId = l.sellerId and r.hiddenAt is null
+                       and exists (select z.id from CommerceOrder z where z.id=r.orderId and z.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)) as reviewerCount,
                    (select count(o.id) from CommerceOrder o where o.sellerId=l.sellerId and o.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED) as sellerConfirmedSales,
                    (select count(i.id) from ListingImage i where i.listingId = l.id) as photoCount
             """ + PUBLIC_SEARCH + """
@@ -97,7 +122,8 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
               case when :sort = 'priceDesc' then l.price end desc,
               case when :sort in ('priceAsc', 'priceDesc') then l.id end asc,
               case when :sort = 'seller'
-                  then (select avg(r.rating) from Review r where r.sellerId = l.sellerId) end desc nulls last,
+                  then (select avg(r.rating) from Review r where r.sellerId = l.sellerId and r.hiddenAt is null
+                       and exists (select z.id from CommerceOrder z where z.id=r.orderId and z.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)) end desc nulls last,
               case when :sort = 'condition' and l.grading.company is not null then 0
                    when :sort = 'condition' then 1 end asc,
               case when :sort = 'condition' then case cast(l.cardCondition as String)
@@ -118,6 +144,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
             @Param("grade") String grade,
             @Param("freeShipping") boolean freeShipping,
             @Param("photoOnly") boolean photoOnly,
+            @Param("conditionRank") int conditionRank,
             Pageable pageable
     );
 
@@ -126,6 +153,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
         String getSellerNickname();
         Double getSellerRating();
         long getSellerReviewCount();
+        long getReviewerCount();
         long getSellerConfirmedSales();
         long getPhotoCount();
     }

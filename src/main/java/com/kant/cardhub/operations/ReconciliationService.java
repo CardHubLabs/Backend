@@ -98,8 +98,8 @@ public class ReconciliationService {
                 """,events,500,(p,e)->{
                 p.setString(1,e.transactionKey());
                 p.setString(2,e.orderId());
-                p.setLong(3,"CANCELED".equals(e.status())?-Math.abs(e.amount()):e.amount());
-                p.setString(4,e.status());
+                p.setLong(3,java.util.Set.of("CANCELED","PARTIAL_CANCELED").contains(e.status())?-Math.abs(e.amount()):e.amount());
+                p.setString(4,"PARTIAL_CANCELED".equals(e.status())?"CANCELED":e.status());
                 p.setTimestamp(5,Timestamp.from(e.transactionAt().toInstant()));
             });
             db.update("""

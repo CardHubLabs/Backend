@@ -60,12 +60,19 @@ public class OnePieceCatalogStore {
         Set<String> updatedCards = new HashSet<>();
         for (var p : prepared.printings()) {
             List<Existing> existing = jdbc.query("""
-                    SELECT m.variant_id, m.source_name, v.card_id, c.card_number, s.code
+                    SELECT m.variant_id, m.source_name, v.card_id, c.card_number, s.code,
+                           EXISTS(SELECT FROM printing_reviews r WHERE r.variant_id=v.id AND r.problem<>'UNLIMITED_ART')
                     FROM catalog_source_variants m JOIN card_variants v ON v.id = m.variant_id
                     JOIN cards c ON c.id = v.card_id JOIN card_sets s ON s.id = c.card_set_id
                     WHERE m.source = ? AND m.source_key = ?
                     """, (rs, row) -> new Existing(rs.getObject(1, UUID.class), rs.getString(2),
-                    rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5)), SOURCE, p.key());
+                    rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5),rs.getBoolean(6)), SOURCE, p.key());
+            if (!existing.isEmpty() && existing.getFirst().locked()) continue;
+            if ("OP09-093".equals(p.number()) && java.util.Set.of("OP09-093_p4","OP09-093_p5").contains(p.imageId())) {
+                review(run,p.key(),"Unverified Gold/Silver artwork and price",p.payload());
+                reviewCount++;
+                continue;
+            }
             if (!existing.isEmpty() && !existing.getFirst().name().equals(p.name())) {
                 review(run, p.key(), "Previously seen source identifier now has a different name", p.payload());
                 reviewCount++;
@@ -78,9 +85,10 @@ public class OnePieceCatalogStore {
                 continue;
             }
             jdbc.update("""
-                    INSERT INTO card_sets(id, game_id, name, code, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (game_id, code) DO NOTHING
-                    """, UUID.randomUUID(), game, p.setName(), p.setCode(), now, now);
+                    INSERT INTO card_sets(id, game_id, name, code, released_at, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, (select released_at from optcg_release_dates where code=upper(?)), ?, ?)
+                    ON CONFLICT (game_id, code) DO NOTHING
+                    """, UUID.randomUUID(), game, p.setName(), p.setCode(), p.setCode(), now, now);
             UUID set = jdbc.queryForObject("SELECT id FROM card_sets WHERE game_id = ? AND code = ?", UUID.class, game, p.setCode());
             UUID card;
             if (p.number() == null) {
@@ -155,5 +163,5 @@ public class OnePieceCatalogStore {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8))); }
         catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
-    private record Existing(UUID variant, String name, UUID card, String number, String setCode) {}
+    private record Existing(UUID variant, String name, UUID card, String number, String setCode,boolean locked) {}
 }

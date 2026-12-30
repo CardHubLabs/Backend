@@ -23,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,6 +33,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
 import java.util.List;
 import com.kant.cardhub.order.application.OrderCaseRead;
+import com.kant.cardhub.catalog.application.CatalogService;
+import com.kant.cardhub.catalog.application.CatalogView;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -41,6 +45,8 @@ public class OrderController {
 
     private final OrderApplicationService orderService;
     private final OrderCaseRead cases;
+    private final CatalogService catalog;
+    private final com.kant.cardhub.shipment.infrastructure.ShipmentRepository shipments;
     private final com.kant.cardhub.order.infrastructure.OrderRepository orders;
     private final OrderDeliveryProjectionPort deliveries;
     private final com.kant.cardhub.storage.application.ObjectStoragePort storage;
@@ -51,7 +57,10 @@ public class OrderController {
     public OrderController(OrderApplicationService orderService, OrderConfirmationService confirmationService,
                            com.kant.cardhub.review.infrastructure.ReviewRepository reviews,OrderCaseRead cases,
                            com.kant.cardhub.order.infrastructure.OrderRepository orders,OrderDeliveryProjectionPort deliveries,
-                           com.kant.cardhub.storage.application.ObjectStoragePort storage) {
+                           com.kant.cardhub.storage.application.ObjectStoragePort storage,
+                           com.kant.cardhub.shipment.infrastructure.ShipmentRepository shipments, CatalogService catalog) {
+        this.catalog=catalog;
+        this.shipments=shipments;
         this.cases=cases;
         this.orders=orders;
         this.deliveries=deliveries;
@@ -85,7 +94,7 @@ public class OrderController {
                         buyerId, request.listingId(), request.offerId(), request.shippingAddressSnapshot().toDomain())
                 : orderService.createSingle(
                         buyerId, request.listingId(), request.offerId(), request.shippingAddress());
-        return ApiResponse.success(OrderResponse.from(order));
+        return ApiResponse.success(created(order));
     }
 
     @PostMapping("/orders/group")
@@ -107,10 +116,18 @@ public class OrderController {
             @CurrentUserId UUID buyerId,
             @Valid @RequestBody GroupOrderRequest request
     ) {
-        return ApiResponse.success(OrderResponse.from(
+        return ApiResponse.success(created(
                 request.usesStructuredAddress()
                         ? orderService.create(buyerId, request.listingIds(), request.shippingAddressSnapshot().toDomain())
                         : orderService.create(buyerId, request.listingIds(), request.shippingAddress())));
+    }
+
+    private OrderResponse created(Order order) {
+        return OrderResponse.from(order,null,null,null,false,cases.one(order.getId()),cards(order));
+    }
+
+    private Map<UUID,CatalogView.VariantCard> cards(Order order) {
+        return catalog.cardsForVariants(order.getItems().stream().map(OrderItem::getCardVariantId).distinct().toList());
     }
 
     @GetMapping("/orders/{orderId}")
@@ -129,11 +146,11 @@ public class OrderController {
         OrderApplicationService.OrderDetail detail = orderService.getDetailForParticipant(actorId, orderId);
         return ApiResponse.success(OrderResponse.from(
                 detail.order(), detail.legacyShippingAddress(), detail.shippingAddress(),
-                detail.deliveryProjection(), reviews.existsByOrderId(orderId),cases.one(orderId)));
+                detail.deliveryProjection(), reviews.existsByOrderId(orderId),cases.one(orderId),cards(detail.order())));
     }
 
     public record AdminPhoto(UUID listingId,String url) {}
-    public record AdminOrder(OrderResponse order,List<AdminPhoto> photos) {}
+    public record AdminOrder(OrderResponse order,List<AdminPhoto> photos,String carrierCode,String trackingNumber,Instant shippedAt,Instant shipBy) {}
 
     @GetMapping("/admin/orders/{orderId}")
     @org.springframework.transaction.annotation.Transactional(readOnly=true)
@@ -141,20 +158,32 @@ public class OrderController {
         var order=orders.findById(orderId).orElseThrow(()->new com.kant.cardhub.common.error.BusinessException(
                 com.kant.cardhub.common.error.ErrorCode.ORDER_NOT_FOUND));
         var details=OrderResponse.from(order,null,null,deliveries.findByOrderId(orderId).orElse(null),
-                reviews.existsByOrderId(orderId),cases.one(orderId));
+                reviews.existsByOrderId(orderId),cases.one(orderId),cards(order));
         var photos=order.getItems().stream().filter(item->item.getPrimaryImageStorageKey()!=null)
                 .map(item->new AdminPhoto(item.getListingId(),storage.publicUrl(item.getPrimaryImageStorageKey()))).toList();
-        return ApiResponse.success(new AdminOrder(details,photos));
+        var shipment=shipments.findByOrderId(orderId);
+        return ApiResponse.success(new AdminOrder(details,photos,shipment.map(s->s.getCarrierCode()).orElse(null),
+                shipment.map(s->s.getTrackingNumber()).orElse(null),shipment.map(s->s.getShippedAt()).orElse(null),order.getShipBy()));
     }
+
+    public record Memo(@jakarta.validation.constraints.Size(max=200) String deliveryMemo) {}
+    @PatchMapping("/orders/{orderId}/shipping-memo")
+    public ApiResponse<Void> memo(@CurrentUserId UUID user,@PathVariable UUID orderId,@Valid @RequestBody Memo input) {
+        orderService.memo(user,orderId,input.deliveryMemo());
+        return ApiResponse.empty();
+    }
+
+    public ApiResponse<List<OrderSummary>> purchases(UUID buyer,int page,int size) {return purchases(buyer,page,size,null);}
 
     @GetMapping("/users/me/orders")
     @Operation(summary = "내 구매내역 조회", description = "현재 사용자의 구매 주문을 최신순으로 조회합니다.")
     public ApiResponse<List<OrderSummary>> purchases(
             @CurrentUserId UUID buyerId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required=false) OrderStatus status
     ) {
-        return ApiResponse.success(summaries(orderService.purchases(buyerId, page, size)));
+        return ApiResponse.success(summaries(status==null?orderService.purchases(buyerId,page,size):orderService.history(buyerId,false,status,page,size)));
     }
 
     @GetMapping("/users/me/sales")
@@ -162,9 +191,10 @@ public class OrderController {
     public ApiResponse<List<OrderSummary>> sales(
             @CurrentUserId UUID sellerId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required=false) OrderStatus status
     ) {
-        return ApiResponse.success(summaries(orderService.sales(sellerId, page, size)));
+        return ApiResponse.success(summaries(status==null?orderService.sales(sellerId,page,size):orderService.history(sellerId,true,status,page,size)));
     }
 
     @PostMapping("/orders/{orderId}/cancel")
@@ -290,14 +320,15 @@ public class OrderController {
             String cardCondition,
             long shippingFee,
             String primaryImageStorageKey,
-            String language, UUID englishVariantId, com.kant.cardhub.listing.domain.Grading grading
+            String language, UUID englishVariantId, com.kant.cardhub.listing.domain.Grading grading,
+            CatalogView.VariantCard card,Instant returnedAt
     ) {
-        static OrderItemResponse from(OrderItem item) {
+        static OrderItemResponse from(OrderItem item, CatalogView.VariantCard card) {
             return new OrderItemResponse(
                     item.getId(), item.getListingId(), item.getCardVariantId(),
                     item.getListingTitle(), item.getUnitPrice(), item.getSourceOfferId(), item.getListPrice(),
                     item.getCardConditionSnapshot(), item.getShippingFeeSnapshot(),
-                    item.getPrimaryImageStorageKey(), item.getLanguageSnapshot(), item.getEnglishVariantSnapshot(), item.getGrading());
+                    item.getPrimaryImageStorageKey(), item.getLanguageSnapshot(), item.getEnglishVariantSnapshot(), item.getGrading(),card,item.getReturnedAt());
         }
     }
 
@@ -330,17 +361,15 @@ public class OrderController {
             Instant autoConfirmNoticeAt,
             boolean paymentInFlight, Instant shipBy, int feeBps, boolean disputeOpen,
             boolean reviewed, String refundActor, String refundStatus, UUID openTicketId, String returnStatus,
-            List<OrderItemResponse> items
+            String sellerNickname, String firstItemName, int itemCount,
+            List<OrderItemResponse> items,Instant createdAt,Instant approvedAt,String paymentMethod
     ) {
-        static OrderResponse from(Order order) {
-            return from(order, null, null, null, false,OrderCaseRead.EMPTY);
-        }
-
         static OrderResponse from(
                 Order order,
                 String shippingAddress,
                 ShippingAddressSnapshot shippingAddressSnapshot,
-                OrderDeliveryProjectionPort.DeliveryProjection deliveryProjection, boolean reviewed,OrderCaseRead.State state
+                OrderDeliveryProjectionPort.DeliveryProjection deliveryProjection, boolean reviewed,OrderCaseRead.State state,
+                Map<UUID,CatalogView.VariantCard> cards
         ) {
             FulfillmentStatus fulfillmentStatus = FulfillmentStatus.from(order.getStatus(), deliveryProjection);
             AutoConfirmationStatus autoStatus = order.isDisputeOpen() ? AutoConfirmationStatus.HOLD : AutoConfirmationStatus.from(order.getStatus(), deliveryProjection);
@@ -359,7 +388,8 @@ public class OrderController {
                     deliveredAt == null ? null : deliveredAt.plus(Shipment.AUTO_CONFIRM_NOTICE_DELAY),
                     order.isPaymentInFlight(), order.getShipBy(), order.getFeeBps(), order.isDisputeOpen(), reviewed,
                     order.getRefundActor(),state.refundStatus(),state.openTicketId(),state.returnStatus(),
-                    order.getItems().stream().map(OrderItemResponse::from).toList());
+                    state.sellerNickname(),state.firstItemName(),state.itemCount(),
+                    order.getItems().stream().map(item->OrderItemResponse.from(item,cards.get(item.getCardVariantId()))).toList(),order.getCreatedAt(),state.approvedAt(),state.paymentMethod());
         }
     }
 
@@ -421,13 +451,15 @@ public class OrderController {
             UUID sellerId,
             long totalAmount,
             OrderStatus status,
-            Instant createdAt, String refundActor, String refundStatus, UUID openTicketId, String returnStatus
+            Instant createdAt, String refundActor, String refundStatus, UUID openTicketId, String returnStatus,
+            String sellerNickname, String firstItemName, int itemCount,Instant shipBy,boolean reviewed
     ) {
         static OrderSummary from(Order order,OrderCaseRead.State state) {
             return new OrderSummary(
                     order.getId(), order.getOrderNo(), order.getBuyerId(), order.getSellerId(),
                     order.getTotalAmount(), order.getStatus(), order.getCreatedAt(),
-                    order.getRefundActor(),state.refundStatus(),state.openTicketId(),state.returnStatus());
+                    order.getRefundActor(),state.refundStatus(),state.openTicketId(),state.returnStatus(),
+                    state.sellerNickname(),state.firstItemName(),state.itemCount(),order.getShipBy(),state.reviewed());
         }
     }
 }

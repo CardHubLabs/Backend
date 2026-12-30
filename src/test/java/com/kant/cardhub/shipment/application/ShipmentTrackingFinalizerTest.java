@@ -39,7 +39,8 @@ class ShipmentTrackingFinalizerTest {
         when(orderRepository.findByIdForUpdate(shipment.getOrderId())).thenReturn(Optional.of(order));
 
         ShipmentTrackingFinalizer finalizer = new ShipmentTrackingFinalizer(
-                shipmentRepository, eventRepository, orderRepository, Clock.fixed(NOW.plusSeconds(30), ZoneOffset.UTC));
+                shipmentRepository, eventRepository, orderRepository, Clock.fixed(NOW.plusSeconds(30), ZoneOffset.UTC),
+                mock(com.kant.cardhub.notification.application.NotificationService.class));
         finalizer.apply(shipment.getId(), new ShipmentTrackingPort.TrackingResult(
                 shipment.getCarrierCode(), shipment.getTrackingNumber(),
                 ShipmentStatus.DELIVERED, null, "old delivery", NOW.plusSeconds(10)));
@@ -67,7 +68,8 @@ class ShipmentTrackingFinalizerTest {
         when(orderRepository.findByIdForUpdate(shipment.getOrderId())).thenReturn(Optional.of(order));
 
         ShipmentTrackingFinalizer finalizer = new ShipmentTrackingFinalizer(
-                shipmentRepository, eventRepository, orderRepository, Clock.fixed(NOW.plusSeconds(30), ZoneOffset.UTC));
+                shipmentRepository, eventRepository, orderRepository, Clock.fixed(NOW.plusSeconds(30), ZoneOffset.UTC),
+                mock(com.kant.cardhub.notification.application.NotificationService.class));
         finalizer.apply(shipment.getId(), new ShipmentTrackingPort.TrackingResult(
                 polledCarrier, polledTracking, ShipmentStatus.DELIVERED,
                 "old-delivery", "old tracking delivered", NOW.plusSeconds(20)));

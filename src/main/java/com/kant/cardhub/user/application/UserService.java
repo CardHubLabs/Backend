@@ -48,7 +48,10 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public User get(UUID userId) {
-        return activeUser(userId);
+        // GET /users/me is also needed to restore a suspended participant's existing orders.
+        return userRepository.findById(userId)
+                .filter(user -> user.getStatus() != UserStatus.WITHDRAWN)
+                .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
     }
 
     @Transactional

@@ -59,7 +59,14 @@ public class PaymentFinalizationService {
         Order order = orderRepository.findByIdForUpdate(payment.getOrderId())
                 .orElseThrow(() -> new IllegalStateException("Payment order no longer exists"));
         Instant now = clock.instant();
-        if (gatewayResult.status()==PaymentGateway.ResultStatus.DECLINED && gatewayResult.identityValidationRequired()
+        boolean heldForReview="PROVIDER_IDENTITY_MISMATCH".equals(payment.getProviderCode())
+                || "UNSUPPORTED_PAYMENT_METHOD".equals(payment.getProviderCode());
+        if (heldForReview && gatewayResult.status()!=PaymentGateway.ResultStatus.APPROVED) {
+            // An operator's refresh must not release a previously disputed charge.
+            payment.requireManualReview(payment.getProviderCode(),now);
+            return PaymentResult.from(payment);
+        }
+        if (gatewayResult.status()!=PaymentGateway.ResultStatus.APPROVED && gatewayResult.identityValidationRequired()
                 && !payment.providerIdentityMatches(gatewayResult.paymentKey(),gatewayResult.orderId(),gatewayResult.totalAmount())) {
             payment.requireManualReview("PROVIDER_IDENTITY_MISMATCH",now);
             return PaymentResult.from(payment);
@@ -75,8 +82,10 @@ public class PaymentFinalizationService {
                         && (gatewayResult.easyPayProvider() == null
                         || gatewayResult.easyPayProvider().isBlank())));
                 if (invalidProviderIdentity) {
+                    String problem=payment.providerIdentityMatches(gatewayResult.paymentKey(),gatewayResult.orderId(),
+                            gatewayResult.totalAmount()) ? "UNSUPPORTED_PAYMENT_METHOD" : "PROVIDER_IDENTITY_MISMATCH";
                     payment.unknown(
-                            "PROVIDER_IDENTITY_MISMATCH", gatewayResult.providerStatus(),
+                            problem, gatewayResult.providerStatus(),
                             gatewayResult.method(), gatewayResult.easyPayProvider(), now, true);
                     return PaymentResult.from(payment);
                 }
@@ -91,11 +100,7 @@ public class PaymentFinalizationService {
                 eventPublisher.publish(CommerceEvent.orderEvent(
                         CommerceEventType.SALE_MADE, order.getSellerId(), order.getId(), now));
             }
-            case DECLINED -> {
-                payment.fail(gatewayResult.providerCode(), now);
-                order.cancelAfterDefinitivePaymentFailure(now);
-                listingReservationPort.releaseOwned(OrderApplicationService.listingIds(order), order.getId());
-            }
+            case DECLINED -> failAndRelease(payment,order,gatewayResult.providerCode(),now);
             case UNKNOWN -> payment.unknown(
                     gatewayResult.providerCode(), gatewayResult.providerStatus(),
                     gatewayResult.method(), gatewayResult.easyPayProvider(), now, false);
@@ -103,20 +108,34 @@ public class PaymentFinalizationService {
         return PaymentResult.from(payment);
     }
 
-    // A 404 is insufficient. The reviewer must supply the separate provider investigation reference.
     @Transactional
-    public void confirmFailure(java.util.UUID actor, java.util.UUID id, int attempt, String reference, String reason) {
+    public void confirmFailure(java.util.UUID actor, java.util.UUID id, int attempt, String reference, String reason,
+                               PaymentGateway.Review observed) {
         var payment=paymentRepository.findByIdForUpdate(id).orElseThrow(IllegalArgumentException::new);
         var order=orderRepository.findByIdForUpdate(payment.getOrderId()).orElseThrow();
         if (actor.equals(order.getSellerId()) || actor.equals(order.getBuyerId())) throw new SecurityException();
-        if (!payment.isManualReviewRequired() || payment.getConfirmAttemptCount()!=attempt || attempt<10
-                || !"NOT_FOUND_PAYMENT".equals(payment.getProviderCode())
+        boolean verified=switch (observed) {
+            case MISSING -> attempt>=10 && "NOT_FOUND_PAYMENT".equals(payment.getProviderCode());
+            case OTHER_ORDER -> "PROVIDER_IDENTITY_MISMATCH".equals(payment.getProviderCode());
+            case UNAPPROVED, FULLY_CANCELED -> true;
+            default -> false;
+        };
+        if (!verified || !payment.isManualReviewRequired() || payment.getConfirmAttemptCount()!=attempt
                 || payment.getStatus()!=com.kant.cardhub.payment.domain.PaymentStatus.UNKNOWN
                 || clock.instant().isBefore(order.getReservationExpiresAt())
                 || reference==null || reference.isBlank() || reason==null || reason.isBlank())
             throw new IllegalStateException("예약 만료, 결제사 확인과 수동 검토 대상 여부를 확인해 주세요.");
-        audit.record(actor,"PAYMENT_FAILURE_VERIFIED",id,reference+" / "+reason);
-        apply(id,PaymentGateway.PaymentGatewayResult.declined("MANUAL_PROVIDER_FAILURE"));
+        audit.record(actor,"PAYMENT_FAILURE_VERIFIED",id,observed+" #"+attempt+" "+reference+" / "+reason);
+        var now=clock.instant();
+        failAndRelease(payment,order,"MANUAL_PROVIDER_FAILURE",now);
+        if(observed==PaymentGateway.Review.MISSING || observed==PaymentGateway.Review.OTHER_ORDER)
+            order.invalidProviderKey(now);
+    }
+
+    private void failAndRelease(Payment payment,Order order,String code,Instant now) {
+        payment.fail(code,now);
+        order.cancelAfterDefinitivePaymentFailure(now);
+        listingReservationPort.releaseOwned(OrderApplicationService.listingIds(order),order.getId());
     }
 
 }

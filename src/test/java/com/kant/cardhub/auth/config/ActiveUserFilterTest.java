@@ -77,6 +77,9 @@ class ActiveUserFilterTest {
         when(userRepository.findStatusById(id)).thenReturn(Optional.of(UserStatus.SUSPENDED));
         var response=new MockHttpServletResponse();
         var chain=mock(FilterChain.class);
+        var self=new MockHttpServletRequest("GET","/api/v1/users/me");
+        filter.doFilter(self,response,chain);
+        org.mockito.Mockito.verify(chain).doFilter(self,response);
         var confirm=new MockHttpServletRequest("POST","/api/v1/orders/"+UUID.randomUUID()+"/confirm");
         filter.doFilter(confirm,response,chain);
         org.mockito.Mockito.verify(chain).doFilter(confirm,response);
@@ -96,7 +99,7 @@ class ActiveUserFilterTest {
     }
 
     private MockHttpServletRequest request(String traceId) {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/users/me");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/users/me/addresses");
         request.setAttribute(TraceIdFilter.TRACE_ID_ATTRIBUTE, traceId);
         return request;
     }

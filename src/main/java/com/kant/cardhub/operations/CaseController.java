@@ -27,6 +27,7 @@ import java.util.*;
 public class CaseController {
     private final JdbcTemplate db;
     private final ShippingCarrierService carriers;
+    private final com.kant.cardhub.storage.application.ObjectStoragePort storage;
     private final MarketAudit audit;
     private final NotificationService notifications;
     private static final int MAX_BYTES=5*1024*1024;
@@ -38,13 +39,59 @@ public class CaseController {
                    l.status,other.status as other_status
             from certificate_reviews r join listings l on l.id=r.listing_id
             join listings other on other.id=r.other_listing_id
-            where l.grading_company=other.grading_company and l.grading_cert_number=other.grading_cert_number
+            where r.reviewed_at is null and l.grading_company=other.grading_company and l.grading_cert_number=other.grading_cert_number
             order by r.created_at desc,r.listing_id,r.other_listing_id limit 50 offset ?
             """,Math.max(0L,page)*50));
     }
 
+    public record ReviewReason(@NotBlank @Size(max=500) String reason) {}
+
+    @Transactional
+    @PostMapping("/admin/certificate-reviews/{id}/{other}/complete")
+    public ApiResponse<Void> completeReview(@CurrentUserId UUID actor, @PathVariable UUID id,
+            @PathVariable UUID other, @Valid @RequestBody ReviewReason input) {
+        MarketAudit.changed(db.update("""
+            update certificate_reviews r set reviewed_by=?,reviewed_at=now(),reason=?
+            from listings a, listings b where r.listing_id=? and r.other_listing_id=?
+              and a.id=r.listing_id and b.id=r.other_listing_id and r.reviewed_at is null
+              and a.grading_company=b.grading_company and a.grading_cert_number=b.grading_cert_number
+              and ? not in (a.seller_id,b.seller_id)
+            """,actor,input.reason(),id,other,actor));
+        audit.record(actor,"CERTIFICATE_REVIEW",id,input.reason());
+        return ApiResponse.empty();
+    }
+
+    @GetMapping("/admin/listings/{id}")
+    public ApiResponse<Map<String,Object>> listing(@PathVariable UUID id) {
+        var row=db.queryForList("""
+            select l.id,l.seller_id,l.card_variant_id,l.status,l.moderation_status,l.price,l.shipping_fee,
+                l.card_condition,l.grading_label,l.grading_company,l.grading_grade,l.grading_cert_number,c.name,c.card_number,v.language,
+                v.print_type,v.version_type,l.description,link.order_id,link.order_no,
+                s.id as settlement_id,s.status as settlement_status,
+                r.opened_at is not null and r.resolved_at is null as risk_review_required
+            from listings l join card_variants v on v.id=l.card_variant_id join cards c on c.id=v.card_id
+            left join lateral (
+                select o.id as order_id,o.order_no from order_items i join orders o on o.id=i.order_id
+                where i.listing_id=l.id and o.status not in ('REFUNDED','CANCELLED')
+                order by o.created_at desc,o.id limit 1
+            ) link on true
+            left join settlements s on s.order_id=link.order_id
+            left join order_risk_reviews r on r.order_id=link.order_id
+            where l.id=?
+            """,id).stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.LISTING_NOT_FOUND));
+        row.put("images",db.query("""
+            select id,storage_key,sort_order,thumbnail_storage_key,side from listing_images
+            where listing_id=? order by sort_order,id
+            """,(r,n)->new com.kant.cardhub.listing.application.ListingView.Image(r.getObject(1,UUID.class),
+                storage.publicUrl(r.getString(2)),r.getInt(3),
+                storage.publicUrl(java.util.Objects.requireNonNullElse(r.getString(4),r.getString(2))),
+                com.kant.cardhub.listing.domain.ListingImage.Side.valueOf(r.getString(5))),id));
+        return ApiResponse.success(row);
+    }
+
     record Ticket(UUID id, UUID owner, UUID seller, UUID order, boolean open, boolean admin) {}
     public record ThreadView(UUID id, String body, String category, String status, UUID orderId,String orderNo,
+                             UUID requesterId, UUID listingId,java.time.Instant createdAt,java.time.Instant lastMessageAt,String lastAuthorRole,
                              List<Map<String,Object>> messages, List<Map<String,Object>> evidence,
                              List<Map<String,Object>> returns) {}
     public record ReturnRequest(@NotNull UUID ticketId, @NotBlank @Size(max=500) String reason) {}
@@ -74,18 +121,27 @@ public class CaseController {
     public ApiResponse<ThreadView> thread(@CurrentUserId UUID actor,@PathVariable UUID id) {
         var t=ticket(actor,id,false);
         var info=db.queryForMap("""
-            select s.body,s.category,s.status,o.order_no from support_tickets s
+            select s.*,o.order_no from support_activity s
             left join orders o on o.id=s.order_id where s.id=?
             """,id);
         return ApiResponse.success(new ThreadView(id,(String)info.get("body"),(String)info.get("category"),
             (String)info.get("status"),t.order(),(String)info.get("order_no"),
+            t.owner(),(UUID)info.get("listing_id"),((java.sql.Timestamp)info.get("created_at")).toInstant(),
+            ((java.sql.Timestamp)info.get("last_message_at")).toInstant(),(String)info.get("last_author_role"),
             db.queryForList("""
                 select id,actor_id,body,created_at,
                     case when actor_id=? then 'REQUESTER' when actor_id=? then 'SELLER' else 'ADMIN' end as actor_role
                 from support_replies where ticket_id=? order by created_at,id
                 """,t.owner(),t.seller(),id),
-            db.queryForList("select id,owner_id,content_type,created_at from support_evidence where ticket_id=? order by created_at,id",id),
-            db.queryForList("select * from order_returns where ticket_id=?",id)));
+            db.queryForList("""
+                select id,owner_id,content_type,created_at,
+                    case when owner_id=? then 'REQUESTER' when owner_id=? then 'SELLER' else 'ADMIN' end as owner_role
+                from support_evidence where ticket_id=? order by created_at,id
+                """,t.owner(),t.seller(),id),
+            db.queryForList("""
+                select r.*, exists(select 1 from item_refunds x where x.ticket_id=r.ticket_id) as item_refund
+                from order_returns r where r.ticket_id=?
+                """,id)));
     }
 
     @PostMapping("/support/{id}/messages")
@@ -97,6 +153,11 @@ public class CaseController {
         db.update("insert into support_replies(id,ticket_id,actor_id,body,created_at) values(?,?,?,?,now())",
                 message,id,actor,input.body().trim());
         if (t.admin()) audit.record(actor,"SUPPORT_REPLY",id,null);
+        if(!t.admin()) db.update("""
+            insert into notifications(id,user_id,type,title,message,reference_type,reference_id,dedupe_key)
+            select gen_random_uuid(),u.id,'SUPPORT_REPLY','고객이 답변했습니다.','문의 내용을 확인해 주세요.','SUPPORT',?,?||u.id
+            from users u where role='ADMIN' and status='ACTIVE'
+            """,id,"support-reply:"+message+":");
         notifyParties(t,actor,NotificationType.SUPPORT_REPLY,"문의에 새 답변이 도착했습니다.");
         return ApiResponse.success(message);
     }
@@ -136,6 +197,8 @@ public class CaseController {
     @Transactional
     public ApiResponse<Void> request(@CurrentUserId UUID actor,@PathVariable UUID id,
                                       @Valid @RequestBody ReturnRequest input) {
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from business_orders where order_id=?)",Boolean.class,id)))
+            throw new BusinessException(ErrorCode.CONFLICT,"사업자 판매는 반품할 품목을 선택해 주세요.");
         var status=db.query("select status from orders where id=? and buyer_id=? and dispute_open for update",
             (r,n)->r.getString(1),id,actor).stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.FORBIDDEN));
         var t=ticket(actor,input.ticketId(),true);
@@ -248,7 +311,9 @@ public class CaseController {
         for (UUID recipient:new UUID[]{t.owner(),t.seller()}) {
             if (recipient==null || recipient.equals(actor)) continue;
             notifications.send(new NotificationCommand(recipient,type,title,"고객센터에서 확인해 주세요.",
-                "SUPPORT",t.id(),"case:"+UUID.randomUUID()));
+                "SUPPORT",t.id(),"증빙이 추가되었습니다.".equals(title)
+                  ?"evidence:"+t.id()+":"+actor+":"+recipient+":"+java.time.Instant.now().getEpochSecond()/300
+                  :"case:"+UUID.randomUUID()));
         }
     }
 }

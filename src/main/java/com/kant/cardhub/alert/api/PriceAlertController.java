@@ -70,6 +70,12 @@ public class PriceAlertController {
                 segment = request.gradingCompany()+":"+request.grade()+":"+(request.label()==null?"":request.label().trim());
             }
         }
+        if (request.targetPrice()!=null) {
+            if (request.cardVariantId()==null || request.listingId()!=null || request.thresholdPercentage()!=null)
+                throw new IllegalArgumentException("희망 가격은 판본과 함께 지정하고 비율은 비워 주세요.");
+            return ApiResponse.success(PriceAlertResponse.from(priceAlertService.absolute(userId,
+                    request.cardVariantId(),segment,request.targetPrice())));
+        }
         PriceAlert alert = request.cardVariantId() != null
                 ? priceAlertService.createForVariant(
                         userId, request.cardVariantId(), request.thresholdPercentage(),segment)
@@ -124,11 +130,11 @@ public class PriceAlertController {
             @Schema(description = "기준가 대비 하락 알림 비율(%)", example = "10", defaultValue = "10")
             @Min(1) @Max(99) Integer thresholdPercentage,
             com.kant.cardhub.listing.domain.CardCondition condition, String gradingCompany,
-            String grade, @jakarta.validation.constraints.Size(max=50) String label
+            String grade, @jakarta.validation.constraints.Size(max=50) String label, @Min(500) @Max(100000000) Long targetPrice
     ) {
         @Deprecated(since = "v1", forRemoval = false)
         public CreatePriceAlertRequest(UUID listingId, Integer thresholdPercentage) {
-            this(null, listingId, thresholdPercentage,null,null,null,null);
+            this(null, listingId, thresholdPercentage,null,null,null,null,null);
         }
 
         @AssertTrue(message = "exactly one of cardVariantId and listingId is required")
@@ -152,13 +158,13 @@ public class PriceAlertController {
             boolean active,
             Long triggeredPrice,
             Instant triggeredAt,
-            Instant createdAt
+            Instant createdAt, Long targetPrice
     ) {
         static PriceAlertResponse from(PriceAlert alert) {
             return new PriceAlertResponse(
                     alert.getId(), alert.getCardVariantId(), alert.getListingId(), alert.getSegment(), alert.getBaselinePrice(),
                     alert.getThresholdPercentage(), alert.isActive(), alert.getTriggeredPrice(),
-                    alert.getTriggeredAt(), alert.getCreatedAt()
+                    alert.getTriggeredAt(), alert.getCreatedAt(),alert.getTargetPrice()
             );
         }
     }

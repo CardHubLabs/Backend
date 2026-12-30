@@ -1,0 +1,53 @@
+# Isolated merchant review. Never share a database, secrets or uploaded files with production.
+spring:
+  datasource:
+    url: "${DB_URL}"
+    username: "${DB_USERNAME}"
+    password: "${DB_PASSWORD}"
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+cardhub:
+  release:
+    checkout: "${CARDHUB_CHECKOUT_ENABLED:false}"
+    pg-approved: "${CARDHUB_PG_APPROVED:false}"
+    manual-settlement-approved: "${CARDHUB_MANUAL_SETTLEMENT_APPROVED:false}"
+    offers-verified: "${CARDHUB_OFFERS_VERIFIED:false}"
+    business-verified: "${CARDHUB_BUSINESS_POLICY_VERIFIED:false}"
+    partial-refund-verified: "${CARDHUB_PARTIAL_REFUND_VERIFIED:false}"
+    calendar-verified: "${CARDHUB_RETURN_CALENDAR_VERIFIED:false}"
+  auth:
+    jwt-secret: "${JWT_SECRET}"
+    refresh-cookie-secure: true
+    oauth-success-url: "${OAUTH_SUCCESS_URL}"
+  cors:
+    allowed-origins: "${CORS_ALLOWED_ORIGINS}"
+  security:
+    cipher-provider: kms
+    kms-key-id: "${KMS_KEY_ID}"
+    pii-key: ""
+  storage:
+    provider: s3
+    bucket: "${S3_BUCKET}"
+    cloudfront-base-url: "${CLOUDFRONT_BASE_URL}"
+  payment:
+    provider: toss
+    secret-key: "${TOSS_SECRET_KEY}"
+    base-url: https://api.tosspayments.com
+  shipment:
+    provider: "${SHIPMENT_PROVIDER:stub}"
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+server:
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+    include-stacktrace: never
+logging:
+  structured:
+    format:
+      console: logstash

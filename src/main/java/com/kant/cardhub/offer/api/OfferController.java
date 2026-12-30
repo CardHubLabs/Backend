@@ -65,10 +65,11 @@ public class OfferController {
     public ApiResponse<OfferView.Page<OfferView.Detail>> mine(
             @CurrentUserId UUID userId,
             @RequestParam(defaultValue = "BUYER") OfferRole role,
+            @RequestParam(required=false) com.kant.cardhub.offer.domain.OfferStatus status,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
-        return ApiResponse.success(offerService.mine(userId, role, page, size));
+        return ApiResponse.success(offerService.mine(userId, role, page, size,status));
     }
 
     public record CreateOfferRequest(@Min(500) long price) {}

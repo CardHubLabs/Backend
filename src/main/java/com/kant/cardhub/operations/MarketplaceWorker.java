@@ -21,6 +21,56 @@ public class MarketplaceWorker {
     private final NotificationService notifications;
     private final UserService users;
 
+    @Scheduled(fixedDelayString="PT1H")
+    public void expireActivity() {
+        db.update("delete from discovery_events where received_at<now()-interval '90 days'");
+    }
+
+    @Scheduled(fixedDelayString="PT15M")
+    @Transactional
+    public void notifyDeliveryDelay() {
+        var admins=db.queryForList("select id from users where role='ADMIN' and status='ACTIVE'",UUID.class);
+        if (admins.isEmpty()) return;
+        var overdue=db.queryForList("""
+            update shipments set delay_notified_at=now() where order_id in (
+                select s.order_id from shipments s join delayed_shipments d on d.order_id=s.order_id
+                where s.delay_notified_at is null order by s.created_at limit 100 for update of s skip locked
+            ) returning order_id
+            """,UUID.class);
+        if (overdue.isEmpty()) return;
+        for (UUID id:overdue) for (UUID actor:admins)
+            notifications.send(new NotificationCommand(actor, NotificationType.DELIVERY_DELAY,
+                    "발송 후 10일이 지났습니다.","배송 조회와 증빙 확인이 필요합니다.",
+                    "ORDER",id,"delivery-delay:"+id+":"+actor));
+    }
+
+    @Scheduled(fixedDelayString="PT15M")
+    @Transactional
+    public void notifyDeadlines() {
+        var reminders=db.queryForList("""
+            select o.id,o.seller_id recipient,'ORDER' kind,o.order_no summary,o.ship_by deadline,'SHIP' state
+            from orders o where o.status='PAID' and not o.dispute_open and o.ship_by between now() and now()+interval '6 hours'
+            union all
+            select f.id,case when f.status='PENDING' then f.seller_id else f.buyer_id end,
+                'OFFER',left(coalesce(c.name_ko,v.source_name,c.name),100),f.expires_at,f.status
+            from offers f join available_listings l on l.id=f.listing_id
+            join card_variants v on v.id=l.card_variant_id join cards c on c.id=v.card_id
+            where f.status in ('PENDING','COUNTERED','ACCEPTED') and f.expires_at between now() and now()+interval '3 hours'
+            """);
+        for(var r:reminders) {
+            String state=r.get("state").toString();
+            boolean order=state.equals("SHIP");
+            String title=order?"발송 기한이 다가옵니다.":state.equals("ACCEPTED")?
+                    "합의한 가격으로 주문할 기한이 다가옵니다.":"가격 제안에 답할 기한이 다가옵니다.";
+            var at=((java.sql.Timestamp)r.get("deadline")).toInstant();
+            var date=java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm").withZone(java.time.ZoneId.of("Asia/Seoul")).format(at);
+            notifications.send(new NotificationCommand((UUID)r.get("recipient"),
+                    order?NotificationType.SHIPMENT_DUE:NotificationType.OFFER_REPLY,title,
+                    r.get("summary")+" · "+date+"까지 (한국 시간)",r.get("kind").toString(),(UUID)r.get("id"),
+                    "deadline:"+r.get("id")+":"+state+":"+at.getEpochSecond()));
+        }
+    }
+
     @Scheduled(fixedDelayString="PT15M")
     @Transactional
     public void notifyOverdue() {

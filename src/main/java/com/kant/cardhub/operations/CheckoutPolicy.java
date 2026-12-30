@@ -10,15 +10,31 @@ import org.springframework.stereotype.Component;
 public class CheckoutPolicy {
     private final boolean open;
 
+    public CheckoutPolicy(boolean checkout,boolean pg,boolean manual,boolean offers) {
+        this(checkout,pg,manual,offers,true,true,true);
+    }
+
+    public CheckoutPolicy(boolean checkout,boolean pg,boolean manual,boolean offers,
+                          boolean business,boolean partial,boolean calendar) {
+        this.open = checkout && pg && manual && offers && business && partial && calendar;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public CheckoutPolicy(
             @Value("${cardhub.release.checkout:true}") boolean checkout,
             @Value("${cardhub.release.pg-approved:true}") boolean pgApproved,
             @Value("${cardhub.release.manual-settlement-approved:true}") boolean manualApproved,
-            @Value("${cardhub.release.offers-verified:true}") boolean offersVerified) {
-        this.open = checkout && pgApproved && manualApproved && offersVerified;
+            @Value("${cardhub.release.offers-verified:true}") boolean offersVerified,
+            @Value("${cardhub.release.business-verified:true}") boolean business,
+            @Value("${cardhub.release.partial-refund-verified:true}") boolean partial,
+            @Value("${cardhub.release.calendar-verified:true}") boolean calendar, ReviewMode mode) {
+        this.open = mode.active() ? mode.sandboxCheckout()
+                : checkout && pgApproved && manualApproved && offersVerified && business && partial && calendar;
     }
 
+    public boolean blocked() { return !open; }
+
     public void requireOpen() {
-        if (!open) throw new BusinessException(ErrorCode.BUSINESS_RULE_VIOLATION, "현재 신규 주문과 결제가 중단되어 있습니다.");
+        if (!open) throw new BusinessException(ErrorCode.CHECKOUT_DISABLED);
     }
 }

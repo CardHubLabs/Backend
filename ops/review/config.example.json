@@ -1,0 +1,32 @@
+{
+  "AUDIENCE": "internal",
+  "REVIEW_HOST": "",
+  "SUPPORT_EMAIL": "",
+  "S3_BUCKET": "",
+  "CDN_DOMAIN": "",
+  "KMS_KEY_ID": "",
+  "RDS_ENDPOINT": "",
+  "DB_USERNAME": "foil_app",
+  "DB_PASSWORD": "",
+  "JWT_SECRET": "",
+  "GOOGLE_CLIENT_ID": "",
+  "GOOGLE_CLIENT_SECRET": "",
+  "KAKAO_CLIENT_ID": "",
+  "KAKAO_CLIENT_SECRET": "",
+  "NAVER_CLIENT_ID": "",
+  "NAVER_CLIENT_SECRET": "",
+  "TOSS_CLIENT_KEY": "",
+  "TOSS_SECRET_KEY": "",
+  "TOSS_SECURITY_KEY": "",
+  "TEST_CHECKOUT": false,
+  "OPERATOR": {
+    "name": "",
+    "owner": "",
+    "registration": "",
+    "mailOrder": "",
+    "phone": "",
+    "address": "",
+    "privacyContact": "",
+    "policyRevision": ""
+  }
+}

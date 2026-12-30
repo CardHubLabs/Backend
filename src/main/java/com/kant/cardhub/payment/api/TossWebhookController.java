@@ -17,16 +17,33 @@ public class TossWebhookController {
 
     private final TossWebhookService webhookService;
 
-    public TossWebhookController(TossWebhookService webhookService) {
+    private final TossWebhookVerifier verifier;
+    private final tools.jackson.databind.ObjectMapper json;
+
+    public TossWebhookController(TossWebhookService webhookService, TossWebhookVerifier verifier,
+                                 tools.jackson.databind.ObjectMapper json) {
         this.webhookService = webhookService;
+        this.verifier = verifier;
+        this.json = json;
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<WebhookAck>> receive(
             @RequestHeader(name = "tosspayments-webhook-transmission-id", required = false)
             String transmissionId,
-            @RequestBody TossWebhookRequest request
+            @RequestHeader(name = "tosspayments-webhook-transmission-time", required = false) String sent,
+            @RequestHeader(name = "tosspayments-webhook-signature", required = false) String signatures,
+            @RequestBody byte[] body
     ) {
+        if (body.length > 262144) return ResponseEntity.status(413).build();
+        if (!verifier.valid(body,sent,signatures)) return ResponseEntity.status(401).build();
+        TossWebhookRequest request;
+        try {
+            request = json.readValue(body, TossWebhookRequest.class);
+        } catch (tools.jackson.core.JacksonException malformed) {
+            return ResponseEntity.badRequest().build();
+        }
+        if (request == null) return ResponseEntity.badRequest().build();
         boolean enqueued = webhookService.accept(
                 transmissionId,
                 request.eventType(),

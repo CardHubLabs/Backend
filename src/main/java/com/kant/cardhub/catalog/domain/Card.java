@@ -33,6 +33,12 @@ public class Card {
 
     @Column(length = 100)
     private String rarity;
+    private String category;
+    @Column(name="energy_type")
+    private String energyType;
+
+    public String getCategory() { return category; }
+    public String getEnergyType() { return energyType; }
     @Column(name="detail_status",nullable=false,length=20)
     private String detailStatus = "READY";
     @Column(name="image_url",length=1000)

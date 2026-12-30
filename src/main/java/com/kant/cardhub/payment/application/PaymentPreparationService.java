@@ -29,7 +29,12 @@ public class PaymentPreparationService {
         this.clock = clock;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    // This exception occurs before any payment is created. Preserve the reason even if the shop reopens.
+    private static final class CheckoutBlocked extends BusinessException {
+        CheckoutBlocked(ErrorCode code) { super(code); }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW,noRollbackFor=CheckoutBlocked.class)
     public Preparation prepare(PaymentCommand command) {
         Payment sameRequest = paymentRepository
                 .findByIdempotencyKeyForUpdate(command.idempotencyKey())
@@ -44,9 +49,10 @@ public class PaymentPreparationService {
             }
             return new Preparation(sameRequest.getId(), sameRequest.getStatus(), false);
         }
-        checkout.requireOpen();
-        if (paymentRepository.findByOrderId(command.orderId()).isPresent()) {
-            throw new BusinessException(ErrorCode.PAYMENT_ALREADY_PROCESSED);
+        var existing=paymentRepository.findByOrderId(command.orderId()).orElse(null);
+        if (existing!=null) {
+            throw new BusinessException(existing.getStatus()==PaymentStatus.UNKNOWN || existing.getStatus()==PaymentStatus.CONFIRMING
+                    ? ErrorCode.PAYMENT_IN_PROGRESS : ErrorCode.PAYMENT_ALREADY_PROCESSED);
         }
 
         Order order = orderRepository.findByIdForUpdate(command.orderId())
@@ -54,12 +60,23 @@ public class PaymentPreparationService {
         if (!order.getOrderNo().equals(command.tossOrderId())) {
             throw new IllegalArgumentException("tossOrderId must match the server-issued orderNo");
         }
+        order.requireBuyer(command.buyerId());
+        if (order.isPaymentInFlight()) throw new BusinessException(ErrorCode.PAYMENT_IN_PROGRESS);
+        if (order.getStatus()!=com.kant.cardhub.order.domain.OrderStatus.PAYMENT_PENDING)
+            throw new BusinessException(ErrorCode.ORDER_INVALID_STATE);
+        if (!clock.instant().isBefore(order.getReservationExpiresAt())) throw new BusinessException(ErrorCode.RESERVATION_EXPIRED);
+        if (checkout.blocked() || orderRepository.hasIneligibleItems(order.getId())) {
+            ErrorCode reason=checkout.blocked()?ErrorCode.CHECKOUT_DISABLED:ErrorCode.SELLER_NOT_READY;
+            order.markBlocked(reason.name());
+            throw new CheckoutBlocked(reason);
+        }
         order.beginPayment(command.buyerId(), command.amount(), clock.instant());
         Payment payment = Payment.prepare(
                 order.getId(), command.buyerId(), command.idempotencyKey(), command.paymentKey(),
                 command.tossOrderId(), command.amount(), clock.instant());
         paymentRepository.save(payment);
-        return new Preparation(payment.getId(), PaymentStatus.CONFIRMING, true);
+        return new Preparation(payment.getId(), PaymentStatus.CONFIRMING, true,
+                order.getItems().size()>1 && orderRepository.isBusinessOrder(order.getId()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -81,7 +98,10 @@ public class PaymentPreparationService {
         return new RetryAttempt(payment, true);
     }
 
-    public record Preparation(java.util.UUID paymentId, PaymentStatus status, boolean callGateway) {
+    public record Preparation(java.util.UUID paymentId, PaymentStatus status, boolean callGateway, boolean requiresPartial) {
+        public Preparation(java.util.UUID paymentId, PaymentStatus status, boolean callGateway) {
+            this(paymentId,status,callGateway,false);
+        }
     }
 
     public record RetryAttempt(Payment payment, boolean callGateway) {

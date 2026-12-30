@@ -1,6 +1,14 @@
 HELP.md
 .DS_Store
 .env
+.env.*
+!.env.example
+ops/review/*.env
+*.pgpass
+ops/review/*.json
+!ops/review/*.example.json
+*.pem
+*.key
 .gradle
 build/
 !gradle/wrapper/gradle-wrapper.jar

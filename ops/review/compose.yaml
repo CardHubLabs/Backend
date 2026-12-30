@@ -1,0 +1,103 @@
+name: foil-review
+x-runtime: &runtime
+  image: foil-api:${RELEASE:?}
+  restart: unless-stopped
+  stop_grace_period: 45s
+  env_file:
+    - path: ${CONFIG_DIR:?}/app.env
+      format: raw
+  volumes:
+    - /etc/foil/rds.pem:/etc/rds.pem:ro
+  mem_limit: 1024m
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: awslogs
+    options:
+      awslogs-region: ap-northeast-2
+      awslogs-group: /foil/review
+      mode: non-blocking
+      max-buffer-size: 4m
+x-app: &app
+  SPRING_PROFILES_ACTIVE: review,oauth
+  SPRING_FLYWAY_ENABLED: "false"
+  DB_POOL_MAX_SIZE: "5"
+  DB_POOL_MIN_IDLE: "1"
+  CARDHUB_RECONCILIATION_ENABLED: "true"
+  CARDHUB_LISTING_PUBLICATION_ENABLED: "true"
+  CARDHUB_UNFINISHED_SIGNUP_CLEANUP: "true"
+  AWS_REGION: ap-northeast-2
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=55 -XX:ActiveProcessorCount=2"
+x-public: &public
+  NEXT_PUBLIC_APP_URL: https://${REVIEW_HOST:?}
+  NEXT_PUBLIC_API_BASE_URL: https://${REVIEW_HOST:?}
+  NEXT_PUBLIC_CARDHUB_DATA_MODE: live
+  NEXT_PUBLIC_CARDHUB_LIVE_SALES: "1"
+  NEXT_PUBLIC_CARDHUB_UPLOAD_ORIGIN: ${UPLOAD_ORIGIN:?}
+  NEXT_PUBLIC_CARDHUB_PHOTO_ORIGIN: https://${REVIEW_HOST:?}
+  NEXT_PUBLIC_SUPPORT_EMAIL: ${SUPPORT_EMAIL:?}
+  NEXT_PUBLIC_TOSS_CLIENT_KEY: ${TOSS_CLIENT_KEY:?}
+  NEXT_PUBLIC_FOIL_REVIEW: "1"
+  NEXT_PUBLIC_FOIL_OPERATOR: ${OPERATOR_PUBLIC:?}
+services:
+  migrate:
+    profiles: [migration]
+    image: foil-api:${RELEASE:?}
+    mem_limit: 512m
+    env_file:
+      - path: ${CONFIG_DIR:?}/db.env
+        format: raw
+    environment:
+      CARDHUB_MIGRATE_ONLY: "true"
+    volumes:
+      - /etc/foil/rds.pem:/etc/rds.pem:ro
+  api:
+    <<: *runtime
+    build: ../..
+    environment:
+      <<: *app
+      CARDHUB_WORKER_ENABLED: "false"
+  worker:
+    <<: *runtime
+    environment:
+      <<: *app
+      CARDHUB_WORKER_ENABLED: "true"
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+  frontend:
+    image: foil-web:${RELEASE:?}
+    build:
+      context: ../../../Frontend
+      dockerfile: Dockerfile.review
+      args: *public
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      <<: *public
+      FOIL_INTERNAL_API_URL: http://api:8080
+    security_opt: [no-new-privileges:true]
+  gate:
+    image: node:24-alpine
+    restart: unless-stopped
+    mem_limit: 96m
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      REVIEW_HOST: ${REVIEW_HOST:?}
+    command: ["node","/gate.mjs","serve"]
+    volumes:
+      - ./gate.mjs:/gate.mjs:ro
+      - /var/lib/foil/invites:/invites
+  edge:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    depends_on: [api,frontend,gate]
+    mem_limit: 128m
+    ports: ["443:443"]
+    environment:
+      NGINX_ENVSUBST_FILTER: "^(REVIEW_HOST|CDN_DOMAIN)$"
+      REVIEW_HOST: ${REVIEW_HOST:?}
+      CDN_DOMAIN: ${CDN_DOMAIN:?}
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro

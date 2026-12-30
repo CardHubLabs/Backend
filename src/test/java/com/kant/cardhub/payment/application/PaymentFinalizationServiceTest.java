@@ -96,6 +96,10 @@ class PaymentFinalizationServiceTest {
 
         assertThat(result.status()).isEqualTo(PaymentStatus.UNKNOWN);
         assertThat(fixture.payment.isManualReviewRequired()).isTrue();
+        fixture.payment.queueManualReconcile(NOW);
+        fixture.payment.beginReconcileAttempt(NOW);
+        fixture.service.finalizeResult(fixture.payment.getId(),PaymentGateway.PaymentGatewayResult.declined("EXPIRED"));
+        assertThat(fixture.payment.isManualReviewRequired()).isTrue();
         assertThat(fixture.order.getStatus()).isEqualTo(OrderStatus.PAYMENT_PENDING);
         assertThat(fixture.order.isPaymentInFlight()).isTrue();
         verifyNoInteractions(fixture.listings, fixture.events);

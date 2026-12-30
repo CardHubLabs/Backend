@@ -80,9 +80,13 @@ public class SweetTrackerShipmentAdapter implements ShipmentTrackingPort, Shippi
         int level = latest != null && latest.level() != null
                 ? latest.level()
                 : response.level() == null ? 0 : response.level();
-        ShipmentStatus status = normalizeStatus(response.completeYN(), level, latest);
+        TrackingDetail exception=response.trackingDetails()==null?null:
+                latest(response.trackingDetails().stream().filter(this::isDeliveryException).toList());
+        if(exception==null && response.trackingDetails()!=null)
+            exception=response.trackingDetails().stream().filter(this::isDeliveryException).findFirst().orElse(null);
+        ShipmentStatus status = exception==null ? normalizeStatus(response.completeYN(), level, latest) : ShipmentStatus.EXCEPTION;
         Instant eventAt = parseTime(latest == null ? null : latest.timeString());
-        String description = description(latest, status);
+        String description = description(exception==null?latest:exception, status);
         String eventKey = sha256(carrierCode + '|' + trackingNumber + '|' + level + '|'
                 + eventAt + '|' + description);
         return new TrackingResult(
@@ -114,11 +118,9 @@ public class SweetTrackerShipmentAdapter implements ShipmentTrackingPort, Shippi
     }
 
     private ShipmentStatus normalizeStatus(String complete, int level, TrackingDetail latest) {
+        if (isDeliveryException(latest)) return ShipmentStatus.EXCEPTION;
         if ("Y".equalsIgnoreCase(complete) || level >= 6) {
             return ShipmentStatus.DELIVERED;
-        }
-        if (isDeliveryException(latest)) {
-            return ShipmentStatus.EXCEPTION;
         }
         if (level >= 2) {
             return ShipmentStatus.IN_TRANSIT;
@@ -133,7 +135,7 @@ public class SweetTrackerShipmentAdapter implements ShipmentTrackingPort, Shippi
         String text = ((detail.kind() == null ? "" : detail.kind()) + ' '
                 + (detail.where() == null ? "" : detail.where())).toLowerCase(java.util.Locale.ROOT);
         return text.contains("반송") || text.contains("분실") || text.contains("파손")
-                || text.contains("배송불가") || text.contains("사고") || text.contains("보류")
+                || text.contains("배송불가") || text.contains("사고") || text.contains("보류") || text.contains("보관")
                 || text.contains("exception") || text.contains("return");
     }
 

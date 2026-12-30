@@ -57,7 +57,7 @@ public class OrderConfirmationService {
         settlements.schedule(order);
         TradeCreationPort.ConfirmedOrder confirmed = new TradeCreationPort.ConfirmedOrder(
                 order.getId(), order.getBuyerId(), order.getSellerId(),
-                order.getItems().stream()
+                order.getItems().stream().filter(item->!item.isReturned())
                         .map(item -> new TradeCreationPort.ConfirmedItem(
                                 item.getId(), item.getListingId(), item.getCardVariantId(), item.getUnitPrice(), item.getCardConditionSnapshot(), item.getGrading()))
                         .toList());

@@ -92,6 +92,49 @@ public class TossPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public Review inspect(String key,String orderId,long amount) {
+        try {
+            var current=restClient.get().uri("/v1/payments/{paymentKey}",key)
+                    .retrieve().body(TossPaymentResponse.class);
+            var result=classifyReview(key,orderId,amount,current);
+            return result==Review.OTHER_ORDER ? verifyOrderAbsent(orderId,result) : result;
+        } catch (RestClientResponseException ex) {
+            return ex.getStatusCode().value()==404 && "NOT_FOUND_PAYMENT".equals(providerCode(ex.getResponseBodyAsString()))
+                    ? verifyOrderAbsent(orderId,Review.MISSING) : Review.UNRESOLVED;
+        } catch (org.springframework.web.client.RestClientException ex) {
+            return Review.UNRESOLVED;
+        }
+    }
+
+    // A foreign or unknown payment key says nothing about the merchant's own order.
+    private Review verifyOrderAbsent(String orderId,Review absent) {
+        try {
+            restClient.get().uri("/v1/payments/orders/{orderId}",orderId)
+                    .retrieve().toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value()==404 && "NOT_FOUND_PAYMENT".equals(providerCode(ex.getResponseBodyAsString())))
+                return absent;
+        } catch (org.springframework.web.client.RestClientException ex) {
+            return Review.UNRESOLVED;
+        }
+        return Review.UNRESOLVED;
+    }
+
+    static Review classifyReview(String key,String orderId,long amount,TossPaymentResponse current) {
+        if (current==null || !key.equals(current.paymentKey()) || current.orderId()==null
+                || current.orderId().isBlank() || current.status()==null) return Review.UNRESOLVED;
+        if ("PARTIAL_CANCELED".equals(current.status())) return Review.UNRESOLVED;
+        if (!orderId.equals(current.orderId())) return Review.OTHER_ORDER;
+        if ("CANCELED".equals(current.status()) && Long.valueOf(0).equals(current.balanceAmount()))
+            return Review.FULLY_CANCELED;
+        if (("ABORTED".equals(current.status()) || "EXPIRED".equals(current.status()))
+                && current.approvedAt()==null) return Review.UNAPPROVED;
+        if ("DONE".equals(current.status()) && Long.valueOf(amount).equals(current.totalAmount())
+                && Long.valueOf(amount).equals(current.balanceAmount())) return Review.FULL_BALANCE;
+        return Review.UNRESOLVED;
+    }
+
+    @Override
     public PaymentGatewayResult cancel(CancelRequest request) {
         try {
             TossPaymentResponse response = restClient.post()
@@ -154,8 +197,9 @@ public class TossPaymentGateway implements PaymentGateway {
         return switch (status) {
             case "DONE", "APPROVED" -> PaymentGatewayResult.approved(
                     status, parseInstant(approvedAt));
-            case "ABORTED", "EXPIRED" ->
-                    PaymentGatewayResult.declined(status);
+            case "ABORTED", "EXPIRED" -> approvedAt==null
+                    ? PaymentGatewayResult.declined(status)
+                    : PaymentGatewayResult.unknown("TOSS_APPROVAL_UNVERIFIED");
             case "CANCELED" -> balanceAmount != null && balanceAmount == 0L
                     ? PaymentGatewayResult.declined(status)
                     : PaymentGatewayResult.unknown("TOSS_CANCELLATION_AMOUNT_UNVERIFIED");
@@ -219,6 +263,61 @@ public class TossPaymentGateway implements PaymentGateway {
     }
 
     private record ConfirmBody(String paymentKey, String orderId, long amount) {
+    }
+
+    private record CancelLine(String transactionKey,Long cancelAmount,String cancelStatus,String cancelReason,String canceledAt) {}
+    private record Balance(String paymentKey,String orderId,Long totalAmount,Long balanceAmount,
+                           Boolean isPartialCancelable,String status,java.util.List<CancelLine> cancels) {}
+
+    @Override
+    public boolean supportsItemRefund(String key,String orderNo,long total) {
+        var before=restClient.get().uri("/v1/payments/{paymentKey}",key).retrieve().body(Balance.class);
+        return before!=null && key.equals(before.paymentKey()) && orderNo.equals(before.orderId())
+                && Long.valueOf(total).equals(before.totalAmount()) && "IN_PROGRESS".equals(before.status())
+                && Boolean.TRUE.equals(before.isPartialCancelable());
+    }
+
+    @Override
+    public ItemReceipt lookupItemRefund(ItemCancel request) {
+        var current = restClient.get().uri("/v1/payments/{paymentKey}",request.key()).retrieve().body(Balance.class);
+        return receipt(current, request, "Foil return " + request.ticket());
+    }
+
+    @Override
+    public ItemReceipt cancelItems(ItemCancel request) {
+        try {
+            var before=restClient.get().uri("/v1/payments/{paymentKey}",request.key()).retrieve().body(Balance.class);
+            String reason="Foil return "+request.ticket();
+            if(!matches(before,request)) return null;
+            if(before.balanceAmount()==request.remaining()) return receipt(before,request,reason);
+            if(before.status()==null || before.balanceAmount()!=request.remaining()+request.amount()
+                    || !java.util.Set.of("DONE","PARTIAL_CANCELED").contains(before.status())
+                    || (request.remaining()>0 && !Boolean.TRUE.equals(before.isPartialCancelable()))) return null;
+            if(before.cancels()!=null && before.cancels().stream().anyMatch(c->reason.equals(c.cancelReason()))) return null;
+            var after=restClient.post().uri("/v1/payments/{paymentKey}/cancel",request.key())
+                    .header("Idempotency-Key","item-refund-"+request.ticket())
+                    .body(new CancelBody(reason,request.amount())).retrieve().body(Balance.class);
+            return receipt(after,request,reason);
+        } catch(org.springframework.web.client.RestClientException failure) {
+            return null;
+        }
+    }
+
+    private boolean matches(Balance payment,ItemCancel req) {
+        return payment!=null && req.key().equals(payment.paymentKey()) && req.orderNo().equals(payment.orderId())
+                && Long.valueOf(req.total()).equals(payment.totalAmount()) && payment.balanceAmount()!=null;
+    }
+
+    private ItemReceipt receipt(Balance payment,ItemCancel req,String reason) {
+        if(!matches(payment,req)||payment.balanceAmount()!=req.remaining()||payment.cancels()==null
+             ||!(req.remaining()==0?"CANCELED":"PARTIAL_CANCELED").equals(payment.status())) return null;
+        var lines=payment.cancels().stream().filter(c->"DONE".equals(c.cancelStatus())&&reason.equals(c.cancelReason())
+                && Long.valueOf(req.amount()).equals(c.cancelAmount()) && c.transactionKey()!=null && !c.transactionKey().isBlank()).toList();
+        if(lines.size()!=1) return null;
+        var line=lines.getFirst();
+        if(line.canceledAt()==null || line.transactionKey().length()>200) return null;
+        try {return new ItemReceipt(line.transactionKey(),java.time.OffsetDateTime.parse(line.canceledAt()).toInstant());}
+        catch(java.time.DateTimeException malformed) {return null;}
     }
 
     private record CancelBody(String cancelReason, long cancelAmount) {

@@ -2,7 +2,10 @@
 -- Only internal IDs and reason codes are returned. An empty result is not proof of a bank transfer.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '60s';
-WITH issues(kind, target_id) AS (
+WITH item_totals AS (
+    SELECT order_id,sum(goods) goods,sum(shipping) shipping,sum(amount) refunded,sum(recovery_due) recovered
+    FROM item_refunds WHERE state='APPROVED' GROUP BY order_id
+), issues(kind, target_id) AS (
     SELECT 'ORDER_ITEM_TOTAL', o.id FROM orders o
     LEFT JOIN LATERAL (
         SELECT sum(i.unit_price) AS subtotal, max(i.shipping_fee_snapshot) AS shipping
@@ -25,18 +28,44 @@ WITH issues(kind, target_id) AS (
     SELECT 'SHIPPING_FEE_LIMIT',id FROM listings WHERE shipping_fee > 50000
     UNION ALL
     SELECT 'REFUND_MISMATCH', o.id FROM orders o LEFT JOIN refunds r ON r.order_id = o.id
-    WHERE (o.status = 'REFUNDED') <> coalesce(r.status = 'APPROVED',false)
+    LEFT JOIN item_totals x ON x.order_id=o.id
+    WHERE (o.status = 'REFUNDED') <> (coalesce(r.status = 'APPROVED',false) OR coalesce(x.refunded,0)=o.total_amount)
+       OR x.refunded>o.total_amount OR (x.refunded>0 AND r.status='APPROVED')
        OR r.amount <> o.total_amount OR r.buyer_id <> o.buyer_id
     UNION ALL
     SELECT 'MISSING_SETTLEMENT', o.id FROM orders o LEFT JOIN settlements s ON s.order_id = o.id
     WHERE o.status = 'CONFIRMED' AND s.id IS NULL
     UNION ALL
     SELECT 'SETTLEMENT_MISMATCH', s.id FROM settlements s JOIN orders o ON s.order_id = o.id
-    WHERE s.goods <> o.item_subtotal OR s.shipping <> o.shipping_fee OR s.seller_id <> o.seller_id
-       OR s.fee <> round(o.item_subtotal::numeric * o.fee_bps / 10000)
-       OR s.amount <> o.total_amount - s.fee
+    LEFT JOIN item_totals x ON x.order_id=o.id
+    WHERE s.seller_id <> o.seller_id OR s.fee <> round(s.goods::numeric * o.fee_bps / 10000)
+       OR s.amount <> s.goods+s.shipping-s.fee
+       OR s.amount-coalesce(x.recovered,0) <> o.total_amount-coalesce(x.refunded,0)
+              -round((o.item_subtotal-coalesce(x.goods,0))*o.fee_bps/10000)
+       OR (coalesce(x.recovered,0)=0 AND (s.goods<>o.item_subtotal-coalesce(x.goods,0)
+           OR s.shipping<>o.shipping_fee-coalesce(x.shipping,0)))
        OR (s.status='SCHEDULED' AND (o.dispute_open OR o.status <> 'CONFIRMED'))
-       OR (o.status = 'REFUNDED' AND s.status NOT IN ('REVERSED','RECOVERED','RECOVERY_REQUIRED'))
+       OR (o.status = 'REFUNDED' AND s.status NOT IN ('REVERSED','RECOVERED','RECOVERY_REQUIRED')
+           AND NOT (s.status='PAID' AND coalesce(x.recovered,0)=s.amount))
+    UNION ALL
+    SELECT 'ITEM_REFUND_MISMATCH', r.ticket_id FROM item_refunds r
+    WHERE state='APPROVED' AND (transaction_key IS NULL OR goods IS DISTINCT FROM
+        (SELECT sum(i.unit_price) FROM refund_lines l JOIN order_items i ON i.id=l.item_id
+          WHERE l.ticket_id=r.ticket_id AND i.order_id=r.order_id AND i.returned_at IS NOT NULL))
+    UNION ALL
+    SELECT 'ITEM_REFUND_PENDING',ticket_id FROM item_refunds
+    WHERE state='UNKNOWN' OR (state='PROCESSING' AND started_at<now()-interval '2 minutes')
+       OR (state='REQUESTED' AND refund_due_at<=now())
+    UNION ALL
+    SELECT 'ITEM_RECOVERY_REQUIRED',ticket_id FROM item_refunds WHERE recovery_due>0 AND recovered_at IS NULL
+    UNION ALL
+    SELECT 'BATCH_MISMATCH',b.id FROM payout_batches b
+    WHERE b.amount IS DISTINCT FROM (SELECT sum(amount) FROM payout_allocations a WHERE a.batch_id=b.id)
+       OR (b.status='PAID' AND (NOT EXISTS(SELECT 1 FROM transfer_receipts t
+            WHERE t.reference=b.reference AND t.transfer_id=b.id)
+            OR EXISTS(SELECT 1 FROM payout_allocations a JOIN settlements s ON s.id=a.settlement_id
+                WHERE a.batch_id=b.id AND (s.amount<>a.amount OR s.account_id<>b.account_id
+                OR s.payout_ref IS DISTINCT FROM 'allocation:'||b.id||':'||s.id))))
     UNION ALL
     SELECT 'PAYOUT_RECEIPT_MISSING', s.id FROM settlements s
     WHERE s.status IN ('PAID','RECOVERY_REQUIRED','RECOVERED') AND NOT EXISTS (
@@ -59,6 +88,11 @@ WITH issues(kind, target_id) AS (
     WHERE status='APPROVED' AND approved_at<=now()-interval '72 hours'
     UNION ALL
     SELECT 'RETURN_DISPUTED',ticket_id FROM order_returns WHERE status='DISPUTED'
+    UNION ALL
+    SELECT 'SHIPPED_TOO_LONG',order_id FROM delayed_shipments
+    UNION ALL
+    SELECT 'RISK_REVIEW',r.order_id FROM order_risk_reviews r JOIN orders o ON o.id=r.order_id
+      WHERE r.resolved_at IS NULL AND o.status NOT IN ('CANCELLED','REFUNDED')
     UNION ALL
     SELECT 'SHIPPING_OVERDUE',id FROM orders WHERE status='PAID' AND ship_by<now()
     UNION ALL

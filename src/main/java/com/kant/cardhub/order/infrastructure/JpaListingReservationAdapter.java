@@ -76,7 +76,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
         @SuppressWarnings("unchecked")
         List<Object[]> rows = entityManager.createNativeQuery("""
                         select l.id, l.seller_id, l.card_variant_id,
-                               c.name, l.price, l.shipping_fee, l.status,
+                               left(coalesce(c.name_ko,cv.source_name,c.name),200), l.price, l.shipping_fee, l.status,
                                l.card_condition,
                                (select li.storage_key
                                   from listing_images li
@@ -100,8 +100,9 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
             UUID id = (UUID) row[0];
             String status = String.valueOf(row[6]);
             String moderationStatus = String.valueOf(row[9]);
+            if ("RESERVED".equals(status)) throw new BusinessException(ErrorCode.LISTING_ALREADY_RESERVED);
             if (!"ACTIVE".equals(status) || !"CLEAR".equals(moderationStatus)) {
-                throw new IllegalStateException("Listing " + id + " is not available");
+                throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
             }
             byId.put(id, new ListingSnapshot(
                     id,
@@ -117,7 +118,14 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
             ));
         }
         if (byId.size() != listingIds.size()) {
-            throw new IllegalArgumentException("One or more listings do not exist");
+            throw new BusinessException(ErrorCode.LISTING_NOT_FOUND);
+        }
+        // Re-read eligibility once the listing locks are held, including after waiting on a concurrent checkout.
+        Number eligible = (Number) entityManager.createNativeQuery(
+                        "select count(*) from available_listings where id in (:listingIds)")
+                .setParameter("listingIds", listingIds).getSingleResult();
+        if (eligible.intValue()!=listingIds.size()) {
+            throw new BusinessException(ErrorCode.SELLER_NOT_READY);
         }
         List<ListingSnapshot> ordered = new ArrayList<>(listingIds.size());
         listingIds.forEach(id -> ordered.add(byId.get(id)));
@@ -146,7 +154,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
     public void releaseOwned(List<UUID> listingIds, UUID orderId) {
         entityManager.createNativeQuery("""
                         update listings
-                           set status = CASE WHEN moderation_status = 'BLOCKED' THEN 'HIDDEN' ELSE 'ACTIVE' END,
+                           set status = CASE WHEN id IN (select id from relistable) THEN 'ACTIVE' ELSE 'HIDDEN' END,
                                reservation_order_id = null,
                                reservation_expires_at = null, version = version + 1
                          where id in (:listingIds) and status = 'RESERVED'
@@ -188,7 +196,7 @@ public class JpaListingReservationAdapter implements ListingReservationPort {
     public void reactivateSold(List<UUID> listingIds) {
         entityManager.createNativeQuery("""
                         update listings
-                           set status = CASE WHEN moderation_status = 'BLOCKED' THEN 'HIDDEN' ELSE 'ACTIVE' END,
+                           set status = CASE WHEN id IN (select id from relistable) THEN 'ACTIVE' ELSE 'HIDDEN' END,
                                reservation_order_id = null,
                                reservation_expires_at = null, version = version + 1
                          where id in (:listingIds) and status = 'SOLD'

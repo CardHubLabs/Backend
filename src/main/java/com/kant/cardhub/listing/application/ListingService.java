@@ -45,6 +45,7 @@ public class ListingService {
     private final ActiveUserLock activeUserLock;
     private final SellerService sellers;
     private final OfferService offers;
+    private final com.kant.cardhub.operations.CertificateService certificates;
     @Value("${CARDHUB_LISTING_PUBLICATION_ENABLED:true}")
     private boolean publicationEnabled = true;
 
@@ -58,7 +59,8 @@ public class ListingService {
             List<ListingEventPort> eventPorts,
             ActiveUserLock activeUserLock,
             SellerService sellers,
-            OfferService offers
+            OfferService offers,
+            com.kant.cardhub.operations.CertificateService certificates
     ) {
         this.listingRepository = listingRepository;
         this.imageRepository = imageRepository;
@@ -70,6 +72,7 @@ public class ListingService {
         this.activeUserLock = activeUserLock;
         this.sellers = sellers;
         this.offers = offers;
+        this.certificates = certificates;
     }
 
     public ListingView.Page<ListingView.Summary> search(
@@ -83,8 +86,12 @@ public class ListingService {
             boolean freeShipping,
             boolean photoOnly,
             int page,
-            int size
+            int size, CardCondition condition
     ) {
+        if (condition!=null && (gradingCompany!=null || grade!=null || (tier!=null && !"RAW".equals(tier))))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,"미감정 상태와 감정 등급은 함께 지정할 수 없습니다.");
+        if (sort!=null && !List.of("latest","total","priceAsc","priceDesc","condition","seller").contains(sort))
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,"지원하지 않는 정렬입니다.");
         validateRange(minPrice, maxPrice);
         var result = listingRepository.search(
                 ListingStatus.ACTIVE,
@@ -97,7 +104,7 @@ public class ListingService {
                 gradingCompany,
                 grade,
                 freeShipping,
-                photoOnly,
+                photoOnly,condition==null?-1:condition.ordinal(),
                 PageRequest.of(page, size)
         );
         var rows = result.getContent();
@@ -113,15 +120,17 @@ public class ListingService {
         );
     }
 
-    public ListingView.Detail detail(UUID listingId) {
+    public ListingView.Detail detail(UUID listingId) { return detail(listingId,null); }
+
+    public ListingView.Detail detail(UUID listingId, UUID viewer) {
         Listing listing = find(listingId);
         if (listing.isBlocked()
-                || (listing.getStatus()==ListingStatus.ACTIVE && listingRepository.paused(listing.getSellerId()))
+                || (listing.getStatus()==ListingStatus.ACTIVE && listingRepository.unavailable(listing.getId()))
                 || listing.getStatus() == ListingStatus.DELETED
                 || listing.getStatus() == ListingStatus.HIDDEN) {
             throw new BusinessException(ErrorCode.LISTING_NOT_FOUND);
         }
-        return toDetail(listing);
+        return toDetail(listing,imageRepository.findAllByListingIdOrderBySortOrderAsc(listingId),viewer);
     }
 
     public ListingView.Page<ListingView.Summary> mine(UUID sellerId,
@@ -270,7 +279,7 @@ public class ListingService {
 
     public Listing requirePurchasable(UUID listingId) {
         Listing listing = find(listingId);
-        if (!listing.isReservable()) {
+        if (!listing.isReservable() || listingRepository.unavailable(listingId)) {
             throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
         }
         return listing;
@@ -300,17 +309,21 @@ public class ListingService {
         return toDetail(listing, imageRepository.findAllByListingIdOrderBySortOrderAsc(listing.getId()));
     }
 
-    private ListingView.Detail toDetail(Listing listing, List<ListingImage> images) {
+    private ListingView.Detail toDetail(Listing listing, List<ListingImage> images) { return toDetail(listing,images,null); }
+
+    private ListingView.Detail toDetail(Listing listing,List<ListingImage> images,UUID viewer) {
         var stats = listingRepository.sellerStats(listing.getSellerId());
         return new ListingView.Detail(
                 listing.getId(), listing.getSellerId(), listing.getCardVariantId(), listing.getCardCondition(),
                 listing.getDescription(), listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
                 listing.getModerationStatus(), listing.getEffectiveStatus(), listing.getBlockedAt(),
-                listing.getBlockedReason(),
+                null,
                 images.stream().map(this::toImage).toList(), listing.getCreatedAt(), listing.getUpdatedAt(), listing.getGrading(),
                 catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId()),
                 stats==null?null:stats.getNickname(), stats==null?null:stats.getRating(),
-                stats==null?null:stats.getReviewCount(), stats==null?null:stats.getSales(), listing.getVersion()
+                stats==null?null:stats.getReviewCount(), stats==null?null:stats.getSales(), listing.getVersion(),viewer==null?null:offers.activeForBuyer(listing.getId(),viewer),
+                stats==null?null:stats.getReviewerCount(),listing.isOffersEnabled(),listing.getMinOfferPrice(),offers.agreed(listing.getId()),
+                certificates.listing(listing.getId(),listing.getGrading())
         );
     }
 
@@ -321,7 +334,7 @@ public class ListingService {
                 listing.getId(), listing.getSellerId(), listing.getCardVariantId(), listing.getCardCondition(),
                 listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
                 listing.getModerationStatus(), listing.getEffectiveStatus(), listing.getBlockedAt(),
-                listing.getBlockedReason(),
+                null,
                 primaryImage == null ? null : objectStorage.publicUrl(primaryImage.getThumbnailStorageKey()==null?primaryImage.getStorageKey():primaryImage.getThumbnailStorageKey()),
                 listing.getCreatedAt(), listing.getGrading(), card,
                 publicListing == null ? null : publicListing.getSellerNickname(),
@@ -330,7 +343,8 @@ public class ListingService {
                 publicListing == null ? null : publicListing.getSellerConfirmedSales(),
                 publicListing == null ? null : publicListing.getPhotoCount(),
                 listing.getDescription(), listing.getVersion(),
-                own==null?null:own.getPendingOfferCount(),own==null?null:own.getMedian30d(),own==null?null:own.getVolume30d()
+                own==null?null:own.getPendingOfferCount(),own==null?null:own.getMedian30d(),own==null?null:own.getVolume30d(),publicListing==null?null:publicListing.getReviewerCount(),
+                listing.isOffersEnabled(),listing.getMinOfferPrice()
         );
     }
 

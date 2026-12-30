@@ -17,6 +17,7 @@ public final class CatalogView {
     public record Set(UUID id, UUID gameId, String name, String code, LocalDate releasedAt) {}
     public record Pack(String key, GameCode gameCode, String nameKo, List<UUID> setIds, List<PackEdition> editions) {}
     public record PackEdition(CardLanguage language, List<UUID> setIds, long cardCount, long listedCardCount) {}
+    public record OtherAsk(UUID variantId, CardLanguage language,long price,long count) {}
     public record EditionAsk(CardLanguage language, long price, UUID variantId) {}
     public record PrintingEdition(CardLanguage language, UUID cardId, UUID variantId, boolean sellerDeclared, UUID officialVariantId) {
         public PrintingEdition(CardLanguage language, UUID cardId, UUID variantId) {
@@ -40,7 +41,9 @@ public final class CatalogView {
             Long activeLowestAsk,
             String setNameKo,
             List<EditionAsk> activeAsks,
-            UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName
+            UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName, String category, String energyType,
+            com.kant.cardhub.market.reference.ReferencePriceStore.Quote referencePrice, List<OtherAsk> otherAsks, List<String> colors, Integer cost, String cardType,
+            long views7d, long views30d, long watches30d
     ) {}
     public record Variant(
             UUID id,
@@ -72,8 +75,10 @@ public final class CatalogView {
             String thumbnailUrl,
             GameCode gameCode,
             String setName,
-            String setNameKo
+            String setNameKo, String category, String energyType
     ) {}
-    public record VariantCard(UUID id, String name, CardLanguage language, String version, PrintType printType) {}
+    public record VariantCard(UUID id, String name, CardLanguage language, String version, PrintType printType,
+            UUID variantId,UUID setId,String setName,String cardNumber,String rarity,VersionType versionType,
+            String sourceName,String imageUrl,UUID englishVariantId) {}
     public record Page<T>(List<T> items, int page, int size, long totalElements, int totalPages) {}
 }

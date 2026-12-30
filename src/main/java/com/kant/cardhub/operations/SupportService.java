@@ -28,7 +28,7 @@ public class SupportService {
     private final NotificationService notifications;
     private final ActiveUserLock users;
 
-    public enum Category { FAKE, WRONG_ITEM, DAMAGED, NOT_SHIPPED, NOT_RECEIVED, LISTING, USER, OTHER }
+    public enum Category { FAKE, WRONG_ITEM, DAMAGED, NOT_SHIPPED, NOT_RECEIVED, LISTING, USER, OTHER, WITHDRAWAL }
     public record Request(@NotNull Category category, UUID orderId, UUID listingId, UUID reportedUserId,
                           @NotBlank @Size(max=2000) String body) {}
 
@@ -38,7 +38,10 @@ public class SupportService {
 
     @Transactional
     public UUID create(UUID user, Request req) {
-        users.requireActive(user);
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from users where id=? and status='SUSPENDED')
+            """,Boolean.class,user)) || req.category()==Category.USER || req.category()==Category.LISTING)
+            users.requireActive(user);
         boolean dispute = switch (req.category()) {
             case USER, LISTING, OTHER -> false;
             default -> true;
@@ -53,8 +56,9 @@ public class SupportService {
         if (req.reportedUserId()!=null && !Boolean.TRUE.equals(db.queryForObject(
                 "select exists(select 1 from users where id=? and status='ACTIVE')",Boolean.class,req.reportedUserId())))
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        Order order=null;
         if (dispute) {
-            var order = lock(req.orderId());
+            order = lock(req.orderId());
             order.openDispute(user);
             settlements.freeze(req.orderId(),req.category().name());
         }
@@ -63,17 +67,19 @@ public class SupportService {
             insert into support_tickets(id,user_id,order_id,listing_id,reported_user_id,category,body,status,dispute,created_at)
             values(?,?,?,?,?,?,?,'OPEN',?,current_timestamp)
             """,id,user,req.orderId(),req.listingId(),req.reportedUserId(),req.category().name(),req.body().trim(),dispute);
-        if (dispute) notifications.send(new NotificationCommand(lock(req.orderId()).getSellerId(),
-                NotificationType.DISPUTE_UPDATE,"거래 분쟁이 접수되었습니다.","고객센터에서 확인해 주세요.",
+        if (dispute) notifications.send(new NotificationCommand(order.getSellerId(),
+                NotificationType.DISPUTE_UPDATE,"거래 분쟁이 접수되었습니다.",
+                order.getOrderNo()+("PAID".equals(order.getStatus().name())
+                    ? " · 확인이 끝날 때까지 발송하지 마세요." : " · 고객센터에서 확인해 주세요."),
                 "SUPPORT",id,"open:"+id));
         return id;
     }
 
     public List<Map<String,Object>> list(UUID owner, int page) {
         return db.queryForList("""
-            select t.*,(select body from support_replies r where r.ticket_id=t.id order by created_at desc,id desc limit 1) reply
-            from support_tickets t left join orders o on o.id=t.order_id
-            where (?::uuid is null or t.user_id=? or o.seller_id=?) order by t.status,t.created_at desc,t.id limit 50 offset ?
+            select t.* from support_activity t left join orders o on o.id=t.order_id
+            where (?::uuid is null or t.user_id=? or o.seller_id=?)
+            order by t.status,(last_author_role='ADMIN'),last_message_at desc,t.id limit 50 offset ?
             """,owner,owner,owner,MarketAudit.offset(page));
     }
 
@@ -91,7 +97,8 @@ public class SupportService {
             db.queryForObject("select id from support_tickets where id=? for update",UUID.class,id);
             if (Boolean.TRUE.equals(db.queryForObject("""
                 select exists(select 1 from order_returns where ticket_id=? and
-                    (status in ('REQUESTED','APPROVED','SHIPPED','DISPUTED') or (status='RECEIVED' and ? <> 'REFUNDED')))
+                    (status in ('REQUESTED','APPROVED','SHIPPED','DISPUTED') or (status='RECEIVED' and ? <> 'REFUNDED'
+                      and not exists(select 1 from item_refunds x where x.ticket_id=order_returns.ticket_id and x.state='APPROVED'))))
                 """,Boolean.class,id,order.getStatus().name())))
                 throw new BusinessException(ErrorCode.CONFLICT,"반품과 환불 처리를 먼저 완료해 주세요.");
             order.closeDispute();

@@ -6,6 +6,8 @@ import com.kant.cardhub.common.error.BusinessException;
 import com.kant.cardhub.common.error.ErrorCode;
 import com.kant.cardhub.common.security.CurrentUserId;
 import lombok.RequiredArgsConstructor;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
@@ -14,6 +16,15 @@ import java.util.*;
 @RequiredArgsConstructor
 public class CollectionController {
     private final CollectionService collections;
+
+    public record Correction(@NotNull UUID requestId,@NotNull UUID itemId,@NotBlank String action,
+                             String company,String grade,@Size(max=50) String label) {}
+
+    @PostMapping("/holdings/adjustments")
+    public ApiResponse<Void> correct(@CurrentUserId UUID user,@Valid @RequestBody Correction input) {
+        collections.correct(user,input);
+        return ApiResponse.empty();
+    }
 
     @GetMapping("/holdings")
     public ApiResponse<List<CollectionService.Holding>> holdings(@CurrentUserId UUID user,

@@ -17,12 +17,21 @@ public class OfferExpiryWorker {
 
     private final OfferService offerService;
 
-    public OfferExpiryWorker(OfferService offerService) {
+    private final com.kant.cardhub.operations.WorkerHealth health;
+    @org.springframework.beans.factory.annotation.Value("${cardhub.offer.expiry-poll-delay:60000}")
+    private String delay;
+
+    public OfferExpiryWorker(OfferService offerService,com.kant.cardhub.operations.WorkerHealth health) {
+        this.health=health;
         this.offerService = offerService;
     }
 
     @Scheduled(fixedDelayString = "${cardhub.offer.expiry-poll-delay:60000}")
     public void expireDueOffers() {
+        health.run("offer-expiry",Math.max(1,org.springframework.boot.convert.DurationStyle.detectAndParse(delay).toSeconds()),this::expire);
+    }
+
+    private int expire() {
         int total = 0;
         for (int batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
             int expired = offerService.expireDueOffers(BATCH_SIZE);
@@ -30,5 +39,6 @@ public class OfferExpiryWorker {
             if (expired < BATCH_SIZE) break;
         }
         if (total > 0) log.info("Expired {} offers", total);
+        return total;
     }
 }

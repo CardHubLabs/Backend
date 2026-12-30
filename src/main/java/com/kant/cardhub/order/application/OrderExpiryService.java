@@ -20,8 +20,11 @@ public class OrderExpiryService {
     private final OrderRepository orderRepository;
     private final ListingReservationPort listingReservationPort;
     private final Clock clock;
+    private final com.kant.cardhub.operations.CheckoutPolicy checkout;
 
-    public OrderExpiryService(OrderRepository orderRepository, ListingReservationPort listingReservationPort, Clock clock) {
+    public OrderExpiryService(OrderRepository orderRepository, ListingReservationPort listingReservationPort, Clock clock,
+                              com.kant.cardhub.operations.CheckoutPolicy checkout) {
+        this.checkout=checkout;
         this.orderRepository = orderRepository;
         this.listingReservationPort = listingReservationPort;
         this.clock = clock;
@@ -43,6 +46,8 @@ public class OrderExpiryService {
         if (now.isBefore(order.getReservationExpiresAt())) {
             return false;
         }
+        if(checkout.blocked()) order.markBlocked("CHECKOUT_DISABLED");
+        else if(orderRepository.hasIneligibleItems(orderId)) order.markBlocked("SELLER_NOT_READY");
         order.cancelExpired(now);
         listingReservationPort.releaseOwned(OrderApplicationService.listingIds(order), order.getId());
         return true;

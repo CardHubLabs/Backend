@@ -15,6 +15,13 @@ import java.util.UUID;
 public class VerifiedPriceController {
     private final VerifiedPrices prices;
 
+    @GetMapping
+    public ApiResponse<VerifiedPrices.Page> list(@RequestParam(defaultValue="0") int page,
+                                                @RequestParam(defaultValue="20") int size,
+                                                @RequestParam(defaultValue="false") boolean staleOnly) {
+        return ApiResponse.success(prices.list(page,size,staleOnly));
+    }
+
     @GetMapping("/{target}/editions/{language}")
     public ApiResponse<VerifiedPrices.Review> review(@PathVariable UUID target,@PathVariable CardLanguage language) {
         return ApiResponse.success(prices.review(target,language));

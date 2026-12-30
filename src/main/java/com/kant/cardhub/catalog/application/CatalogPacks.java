@@ -75,7 +75,9 @@ public class CatalogPacks {
                 return new CatalogView.PackEdition(language, matching,
                         count(registered, matching, language), count(listed, matching, language));
             }).toList();
-            return new CatalogView.Pack(group.name().key(), group.name().game(), group.name().nameKo(), groupIds, editions);
+            // The pack picker expects a non-null label even when the separate sets request fails.
+            String label=group.name().nameKo()!=null ? group.name().nameKo() : group.sets().getFirst().getName();
+            return new CatalogView.Pack(group.name().key(), group.name().game(), label, groupIds, editions);
         }).toList();
     }
 
@@ -114,9 +116,7 @@ public class CatalogPacks {
         var known = names.get(new SourceSet(game, set.getCode()));
         if (known != null) return known;
         String code = set.getCode();
-        String displayCode = code.startsWith(TCGDEX) ? code.substring(code.lastIndexOf(':') + 1) : code;
-        String label = set.getName().matches("(?s).*[가-힣].*") ? set.getName()
-                : (game == GameCode.POKEMON ? "포켓몬" : "원피스") + " 카드팩 · " + displayCode;
+        String label = set.getName().matches("(?s).*[가-힣].*") ? set.getName() : null;
         return new PackName(game, game.name().toLowerCase(Locale.ROOT) + ":" + code, label, List.of(code));
     }
 

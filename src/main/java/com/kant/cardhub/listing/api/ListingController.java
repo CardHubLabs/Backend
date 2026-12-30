@@ -61,6 +61,7 @@ public class ListingController {
             @RequestParam(required = false) @Min(0) Long minPrice,
             @RequestParam(required = false) @Min(0) Long maxPrice,
             @RequestParam(defaultValue = "latest") String sort,
+            @RequestParam(required = false) CardCondition condition,
             @RequestParam(required = false) @Size(max = 20) String tier,
             @RequestParam(required = false) @Size(max = 10) String gradingCompany,
             @RequestParam(required = false) @Size(max = 10) String grade,
@@ -70,7 +71,7 @@ public class ListingController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
         return ApiResponse.success(listingService.search(cardVariantId, minPrice, maxPrice, sort, tier,
-                gradingCompany, grade, freeShipping, photoOnly, page, size));
+                gradingCompany, grade, freeShipping, photoOnly, page, size,condition));
     }
 
     @GetMapping("/listings/{listingId}")
@@ -84,8 +85,10 @@ public class ListingController {
                     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "매물이 없거나 공개 대상이 아님")
             }
     )
-    public ApiResponse<ListingView.Detail> detail(@PathVariable UUID listingId) {
-        return ApiResponse.success(listingService.detail(listingId));
+    public ApiResponse<ListingView.Detail> detail(@PathVariable UUID listingId,java.security.Principal principal,
+            jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        return ApiResponse.success(listingService.detail(listingId,principal==null?null:UUID.fromString(principal.getName())));
     }
 
     @GetMapping("/users/me/listings")

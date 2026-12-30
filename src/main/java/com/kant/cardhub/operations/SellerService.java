@@ -43,17 +43,19 @@ public class SellerService {
     public Profile apply(UUID userId, Application req) {
         users.requireActive(userId);
         requireChangeAllowed(userId);
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from seller_profiles where user_id=? and seller_type='SOLE_TRADER')",Boolean.class,userId))
+                && !"SOLE_TRADER".equals(req.sellerType())) throw new BusinessException(ErrorCode.CONFLICT);
         var phone = cipher.encrypt(req.phone());
         var email = cipher.encrypt(req.email().trim());
         db.update("""
             insert into seller_profiles(user_id,seller_type,phone_ciphertext,email_ciphertext,key_version,
                 verification_id,requested_at)
-            values(?, 'INDIVIDUAL', ?, ?, ?, ?, current_timestamp)
-            on conflict(user_id) do update set phone_ciphertext=excluded.phone_ciphertext,
+            values(?, ?, ?, ?, ?, ?, current_timestamp)
+            on conflict(user_id) do update set seller_type=excluded.seller_type,phone_ciphertext=excluded.phone_ciphertext,
                 email_ciphertext=excluded.email_ciphertext,key_version=excluded.key_version,
                 verification_id=excluded.verification_id,requested_at=current_timestamp,
                 verified_at=null,verified_by=null,evidence_ref=null,rejected_at=null,rejection_reason=null
-            """,userId,phone.ciphertext(),email.ciphertext(),phone.keyVersion(),UUID.randomUUID());
+            """,userId,req.sellerType(),phone.ciphertext(),email.ciphertext(),phone.keyVersion(),UUID.randomUUID());
         return profile(userId);
     }
 
@@ -81,9 +83,11 @@ public class SellerService {
         if (Boolean.TRUE.equals(db.queryForObject("""
             select exists(select 1 from listings where seller_id=? and status in ('ACTIVE','RESERVED'))
                 or exists(select 1 from settlements where seller_id=? and (claimed_by is not null or status in ('SCHEDULED','RECOVERY_REQUIRED')))
+                or exists(select 1 from item_refunds x join orders o on o.id=x.order_id
+                    where o.seller_id=? and x.recovery_due>0 and x.recovered_at is null)
                 or exists(select 1 from orders where seller_id=? and status in
                     ('PAYMENT_PENDING','PAID','SHIPPED','DELIVERED','REFUND_REQUESTED'))
-            """,Boolean.class,userId,userId,userId))) {
+            """,Boolean.class,userId,userId,userId,userId))) {
             throw new BusinessException(ErrorCode.CONFLICT,"판매 중인 매물을 숨기고 진행 중인 거래를 마친 후 변경해 주세요.");
         }
     }
@@ -103,13 +107,13 @@ public class SellerService {
     }
 
     public void requireReady(UUID sellerId) {
-        if (!profile(sellerId).ready()) throw new BusinessException(ErrorCode.BUSINESS_RULE_VIOLATION,
+        if (!profile(sellerId).ready()) throw new BusinessException(ErrorCode.SELLER_NOT_READY,
                 "개인 판매자 인증과 정산 계좌 확인을 완료해 주세요.");
     }
 
     public List<Map<String,Object>> pending(int page) {
         return db.queryForList("""
-            select p.user_id,p.verification_id,a.id as account_id,a.bank,a.last_four,p.requested_at
+            select p.user_id,p.verification_id,a.id as account_id,a.bank,a.last_four,p.requested_at,p.seller_type
             from seller_profiles p join payout_accounts a on a.seller_id=p.user_id and a.retired_at is null
             join users u on u.id=p.user_id and u.status='ACTIVE'
             where p.rejected_at is null and (p.verified_at is null or a.verified_at is null)
@@ -144,7 +148,9 @@ public class SellerService {
         MarketAudit.changed(db.update("""
             update seller_profiles set verified_at=current_timestamp,verified_by=?,evidence_ref=?
             where user_id=? and verification_id=? and verified_at is null and rejected_at is null
-            """,actor,req.evidenceRef(),seller,req.verificationId()));
+            and (seller_type='INDIVIDUAL' or exists(select 1 from business_applications b
+                where b.verification_id=seller_profiles.verification_id and b.seller_id=user_id and b.checked_by=? and b.checked_account=?))
+            """,actor,req.evidenceRef(),seller,req.verificationId(),actor,req.accountId()));
         MarketAudit.changed(db.update("""
             update payout_accounts set verified_at=current_timestamp,verified_by=?
             where seller_id=? and id=? and retired_at is null

@@ -59,7 +59,7 @@ class AuthSessionServiceTest {
     }
 
     @Test
-    void refreshTokenReuseRevokesEveryActiveSessionForTheUser() {
+    void loggedOutCookieCannotTerminateANewSession() {
         User user = new User("member@example.com", "member");
         AuthSession reused = new AuthSession(
                 user,
@@ -74,8 +74,8 @@ class AuthSessionServiceTest {
 
         assertThatThrownBy(() -> service.reissue("reused-token", null, null))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
-                        assertThat(exception.errorCode()).isEqualTo(ErrorCode.REFRESH_TOKEN_REUSED));
-        verify(repository).revokeAllActiveByUserId(user.getId(), now);
+                        assertThat(exception.errorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN));
+        verify(repository, org.mockito.Mockito.never()).revokeAllActiveByUserId(user.getId(), now);
     }
 
     @Test

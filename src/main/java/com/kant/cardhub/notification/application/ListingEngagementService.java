@@ -44,6 +44,7 @@ public class ListingEngagementService {
 
     @Transactional
     public void onPublished(UUID listingId, UUID variantId, UUID sellerId, long price) {
+        notifyBidders(listingId);
         notifyVariantFollowers(listingId, variantId, sellerId);
         priceAlertService.evaluateVariant(variantId);
         notifyUndercutSellers(listingId, variantId, sellerId, price);
@@ -58,28 +59,53 @@ public class ListingEngagementService {
             long currentPrice
     ) {
         priceAlertService.evaluateVariant(variantId);
+        notifyBidders(listingId);
         if (currentPrice < previousPrice) {
             notifyUndercutSellers(listingId, variantId, sellerId, currentPrice);
         }
     }
 
+    private void notifyBidders(UUID listing) {
+        var matches=jdbcTemplate.queryForList("""
+            select distinct b.buyer_id from active_bids b join available_listings l on l.card_variant_id=b.variant_id
+            where l.id=? and b.buyer_id<>l.seller_id and l.price<=b.price and (
+              (b.min_condition is not null and l.card_condition is not null and
+                raw_condition_rank(l.card_condition)<=raw_condition_rank(b.min_condition))
+              or (b.company is not null and (b.company,b.grade,b.label) is not distinct from
+                   (l.grading_company,l.grading_grade,l.grading_label)))
+            """,UUID.class,listing);
+        for(UUID buyer:matches) notificationService.send(new NotificationCommand(buyer,NotificationType.LISTING_ALERT,
+                "구매 희망가에 맞는 매물이 올라왔습니다.","배송비와 매물 상태를 확인한 뒤 직접 주문해 주세요.",
+                "LISTING",listing,"bid:"+listing+":"+buyer));
+    }
+
+    private static String key(String type,UUID seller,UUID variant,UUID user) {
+        return type+":"+seller+":"+variant+":"+user+":"+java.time.Instant.now().getEpochSecond()/3600;
+    }
+
     private void notifyVariantFollowers(UUID listingId, UUID variantId, UUID sellerId) {
         List<UUID> recipients = jdbcTemplate.queryForList("""
-                SELECT DISTINCT f.user_id
-                  FROM favorites f
-                 WHERE f.card_variant_id = ?
-                   AND f.user_id <> ?
-                """, UUID.class, variantId, sellerId);
+                select distinct f.user_id from favorites f
+                join card_variants a on a.id=f.card_variant_id join card_variants b on b.id=?
+                where f.user_id<>? and (a.id=b.id and not exists(select 1 from favorite_languages where user_id=f.user_id)
+                    or coalesce(a.english_variant_id,a.id)=coalesce(b.english_variant_id,b.id)
+                    and exists(select 1 from favorite_languages where user_id=f.user_id and language=b.language))
+                union select user_id from shop_follows where seller_id=?
+                """, UUID.class, variantId, sellerId,sellerId);
 
+        if (recipients.isEmpty()) return;
+        String name=jdbcTemplate.queryForObject("""
+            select coalesce(c.name_ko,v.source_name,c.name) from card_variants v join cards c on c.id=v.card_id where v.id=?
+            """,String.class,variantId);
         for (UUID recipientId : recipients) {
             notificationService.send(new NotificationCommand(
                     recipientId,
                     NotificationType.LISTING_ALERT,
-                    "관심 카드의 새 매물이 등록됐어요",
-                    "관심 있게 본 카드와 같은 종류의 매물을 확인해 보세요.",
+                    "새 매물이 등록됐어요",
+                    name+" · 새 매물을 확인해 보세요.",
                     "LISTING",
                     listingId,
-                    "LISTING_ALERT:" + listingId + ":" + recipientId
+                    key("LISTING_ALERT",sellerId,variantId,recipientId)
             ));
         }
     }
@@ -107,7 +133,7 @@ public class ListingEngagementService {
                     "같은 카드의 최저가가 변경되었습니다.",
                     "LISTING",
                     listingId,
-                    "UNDERCUT:" + listingId + ":" + price + ":" + recipientId
+                    key("UNDERCUT",sellerId,variantId,recipientId)
             ));
         }
     }

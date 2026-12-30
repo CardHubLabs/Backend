@@ -5,6 +5,8 @@ import java.util.UUID;
 
 /** Read-only boundary to the listing module. */
 public interface ListingPriceReader {
+    default String cardName(UUID variant) { return "관심 카드"; }
+
 
     OptionalLong currentActivePrice(UUID listingId);
 

@@ -39,11 +39,16 @@ public class OfferNotificationAdapter implements OfferEventPort {
 
     @Override
     public void onExpired(UUID recipientId, UUID offerId, String dedupeKey) {
+        var offer=offers.findById(offerId).orElseThrow();
+        String reason=dedupeKey.startsWith("offer-expired:sold:")?"다른 구매자가 먼저 결제했습니다.":
+                dedupeKey.startsWith("offer-expired:listing-block:")?"매물 판매가 중단됐습니다.":
+                offer.getAcceptedAt()!=null?"합의한 가격으로 주문할 기한이 지났습니다.":
+                "제안에 답할 기한이 지났습니다.";
         notificationService.send(new NotificationCommand(
                 recipientId,
                 NotificationType.OFFER_EXPIRED,
                 "가격 제안이 만료됐어요",
-                describe(offerId,recipientId,OfferStatus.EXPIRED),
+                describe(offerId,recipientId,OfferStatus.EXPIRED).replace(message(OfferStatus.EXPIRED),reason),
                 "OFFER",
                 offerId,
                 dedupeKey
@@ -80,10 +85,10 @@ public class OfferNotificationAdapter implements OfferEventPort {
 
     private String message(OfferStatus status) {
         return switch (status) {
-            case ACCEPTED -> "수락된 가격으로 예약이 끝나기 전에 주문해 주세요.";
+            case ACCEPTED -> "합의 기한 안에 주문해 주세요. 주문 전에는 다른 사람이 구매할 수 있습니다.";
             case REJECTED -> "상대방이 가격 제안을 거절했습니다.";
             case COUNTERED -> "상대방이 새로운 가격을 제안했습니다.";
-            case EXPIRED -> "응답 기한이 지나 가격 제안이 종료되었습니다.";
+            case EXPIRED -> "기한 만료 또는 판매 상태 변경으로 가격 제안이 종료되었습니다.";
             case CONSUMED -> "수락된 가격 제안이 주문에 사용되었습니다.";
             case PENDING -> "판매 내역에서 제안을 확인하고 답변해 주세요.";
         };

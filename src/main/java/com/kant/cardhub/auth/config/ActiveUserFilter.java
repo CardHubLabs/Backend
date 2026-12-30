@@ -70,10 +70,11 @@ public class ActiveUserFilter extends OncePerRequestFilter {
         String path=request.getRequestURI();
         String id="[0-9a-fA-F-]{36}";
         return switch(request.getMethod()) {
-            case "GET" -> path.matches("/api/v1/(users/me/(orders|sales|support)|shipping/carriers|orders/"+id+
-                    "(/(payment|refund|shipment))?|support/"+id+"(/evidence/"+id+")?)");
+            case "GET" -> path.matches("/api/v1/(catalog|market|listings|sellers|certs|cards|search)(/.*)?") ||
+                    path.matches("/api/v1/(users/me(/(orders|sales|support|settlements))?|shipping/carriers|orders/"+id+
+                    "(/(payment|refund|refunds|shipment|business))?|support/"+id+"(/evidence/"+id+")?)");
             case "POST" -> path.matches("/api/v1/(orders/"+id+
-                    "/(cancel|seller-cancel|confirm|shipment|auto-confirm/hold|return|refund-request)|support(/"+id+
+                    "/(cancel|seller-cancel|confirm|shipment|auto-confirm/hold|return|returns|returns/estimate|refund-request)|support(/"+id+
                     "/(messages|evidence|return-shipment|return-received))?|auth/(logout|reissue))");
             case "PATCH" -> path.matches("/api/v1/orders/"+id+"/shipment");
             default -> false;
@@ -86,6 +87,7 @@ public class ActiveUserFilter extends OncePerRequestFilter {
             return false;
         }
         String path = request.getRequestURI();
+        if (method.equals("POST") && path.equals("/api/v1/events")) return false;
         if (method.equals("POST") && path.matches("/api/v1/catalog/cards/[0-9a-fA-F-]{36}/prepare")) return false;
         return !path.equals("/api/v1/users/me") && !path.startsWith("/api/v1/auth/");
     }

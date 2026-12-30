@@ -8,7 +8,21 @@ public interface PaymentGateway {
 
     PaymentGatewayResult lookup(String paymentKey);
 
+    enum Review { MISSING, UNAPPROVED, OTHER_ORDER, FULLY_CANCELED, FULL_BALANCE, UNRESOLVED }
+
+    /** Read-only investigation. No confirm or cancellation request may be issued here. */
+    default Review inspect(String key,String orderId,long amount) { return Review.UNRESOLVED; }
+
     PaymentGatewayResult cancel(CancelRequest request);
+
+    default boolean supportsItemRefund(String key,String orderNo,long total) { return false; }
+
+    record ItemCancel(String key,String orderNo,long total,long amount,long remaining,String ticket) {}
+    record ItemReceipt(String transactionKey,Instant completedAt) {}
+    // A missing or unverified receipt remains pending and must never affect balances.
+    default ItemReceipt cancelItems(ItemCancel request) { return null; }
+    /** Recovery can only read an existing receipt. Never issue another cancellation. */
+    default ItemReceipt lookupItemRefund(ItemCancel request) { return null; }
 
     record ConfirmRequest(
             String paymentKey,
