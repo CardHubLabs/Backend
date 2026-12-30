@@ -17,7 +17,7 @@ public class WorkQueueController {
     private final JdbcTemplate db;
     private final MarketAudit audit;
 
-    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT }
+    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT, ITEM_REFUND, RECOVERY }
     public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page,List<Worker> workers) {}
     public record Worker(String name,java.time.Instant lastRanAt,int failed,int processed,int expectedEverySeconds,boolean stale) {}
 
@@ -40,8 +40,12 @@ public class WorkQueueController {
         union all select 'DELIVERY_EXCEPTION',s.id,s.order_id,s.updated_at from shipments s join orders o on o.id=s.order_id
             where s.status='EXCEPTION' and o.status='SHIPPED'
         union all select 'WATCH',order_id,order_id,created_at from trade_watch where reviewed_at is null
-        union all select 'PAYOUT',id,order_id,created_at from settlements where status='SCHEDULED' and claimed_by is null
+        union all select 'PAYOUT',id,order_id,created_at from settlements s where status='SCHEDULED' and claimed_by is null
+              and not exists(select 1 from business_orders b where b.order_id=s.order_id and (b.withdraw_until is null or b.withdraw_until>now()))
         union all select 'REVIEW_REPORT',review_id,null,min(created_at) from review_reports where resolved_at is null group by review_id
+        union all select 'ITEM_REFUND',x.ticket_id,x.order_id,x.received_at from item_refunds x
+            join order_returns r using(ticket_id) where r.status='RECEIVED' and x.state in ('REQUESTED','UNKNOWN','PROCESSING')
+        union all select 'RECOVERY',ticket_id,order_id,completed_at from item_refunds where recovery_due>0 and recovered_at is null
         union all select 'FREIGHT',id,null,created_at from listings where shipping_fee>50000 and status<>'DELETED'
         union all select 'PRINTING',id,null,updated_at from cards where detail_status='REVIEW'
         """;

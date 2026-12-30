@@ -33,6 +33,8 @@ public class OrderItem {
 
     @Column(name = "unit_price", nullable = false)
     private long unitPrice;
+    @Column(name="returned_at") private java.time.Instant returnedAt;
+    public boolean isReturned(){return returnedAt!=null;}
 
     @Column(name = "reserved_offer_id")
     private UUID reservedOfferId;

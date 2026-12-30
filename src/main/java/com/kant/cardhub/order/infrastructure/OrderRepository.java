@@ -15,6 +15,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
+    @Query(value="select exists(select 1 from business_orders where order_id=?1)",nativeQuery=true)
+    boolean isBusinessOrder(UUID orderId);
+
 
     @Query(value="""
             select exists(select 1 from order_items i join listings l on l.id=i.listing_id

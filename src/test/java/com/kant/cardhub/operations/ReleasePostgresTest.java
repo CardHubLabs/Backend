@@ -401,6 +401,111 @@ class ReleasePostgresTest {
                 .isEqualTo("로맨스 던");
     }
 
+    @Autowired ItemRefundController itemRefunds;
+    @Autowired PayoutBatchController batches;
+    @Autowired BusinessSellerController business;
+    @Autowired CommunityController community;
+    @Autowired com.kant.cardhub.review.api.ReviewController reviews;
+
+    @Test
+    void soleTraderBundleReturnsOnlyTheSelectedItem() {
+        db.update("update listings set status='HIDDEN' where id=?",listing);
+        var disclosure=new BusinessSellerController.Disclosure("Foil","대표","1234567890","제2027-서울-001",
+                "서울시","0212345678","qa@example.org","서울시 반품처");
+        var submitted=business.submit(seller,new BusinessSellerController.Application(disclosure,
+                "01012345678","qa@example.org","cert-ref","identity-ref")).data();
+        var check=new SellerService.Review(submitted.verificationId(),profile.accountId(),true,true,"QA");
+        assertThatThrownBy(()->sellers.verify(admin,seller,check)).isInstanceOf(BusinessException.class);
+        business.approve(admin,seller,new BusinessSellerController.Decision(check,true,true,true));
+        assertThat(business.publicInfo(seller).data()).isEqualTo(disclosure);
+        db.update("update listings set status='ACTIVE' where id=?",listing);
+        var other=anotherListing(seller);
+        var order=orders.create(buyer,List.of(listing,other),"Seoul test address");
+        pay(order);
+        shipping.register(seller,order.getId(),"kr.cjlogistics","123"+System.nanoTime());
+        adminService.markShipmentDelivered(admin,order.getId(),null,"delivery-proof");
+        confirmation.confirm(buyer,order.getId());
+        assertThat(business.snapshot(order.getId(),buyer).data().withdrawUntil()).isAfter(Instant.now());
+        var payout=db.queryForObject("select id from settlements where order_id=?",UUID.class,order.getId());
+        assertThatThrownBy(()->settlements.change(admin,payout,SettlementService.Action.CLAIM,null,null)).isInstanceOf(BusinessException.class);
+        var item=db.queryForObject("select id from order_items where listing_id=?",UUID.class,other);
+        var input=new ItemRefundController.Request(List.of(item),SupportService.Category.WITHDRAWAL,"반품",null);
+        var created=itemRefunds.request(buyer,order.getId(),input).data();
+        assertThat(created.estimate().amount()).isEqualTo(14000);
+        var ticket=created.ticketId();
+        var proof=new OperationsController.Reason("반품 확인");
+        assertThatThrownBy(()->itemRefunds.refund(admin,ticket,proof)).isInstanceOf(BusinessException.class);
+        cases.decide(admin,ticket,new CaseController.Decision(true,"반품 승인"));
+        cases.ship(buyer,ticket,new CaseController.Tracking("kr.cjlogistics","400000000011"));
+        cases.receive(seller,ticket);
+        assertThat(itemRefunds.refund(admin,ticket,proof).data().state()).isEqualTo("APPROVED");
+        assertThat(itemRefunds.refund(admin,ticket,proof).data().state()).isEqualTo("APPROVED");
+        assertThat(itemRefunds.list(buyer,order.getId()).data().getFirst().get("item_ids")).isEqualTo(List.of(item));
+        assertThat(state("select amount from settlements where id=?",payout)).isEqualTo("12500");
+        assertThat(state("select count(*) from public_trades where order_id=?",order.getId())).isEqualTo("1");
+        assertThat(collection.portfolio(buyer,null).quantity()).isEqualTo(1);
+        assertThatThrownBy(()->itemRefunds.request(buyer,order.getId(),input)).isInstanceOf(BusinessException.class);
+        var last=db.queryForObject("select id from order_items where listing_id=?",UUID.class,listing);
+        var rest=itemRefunds.request(buyer,order.getId(),new ItemRefundController.Request(
+                List.of(last),SupportService.Category.DAMAGED,"damage",null)).data();
+        assertThat(rest.estimate().remaining()).isZero();
+        assertThat(rest.estimate().returnPayer()).isEqualTo("SELLER");
+        cases.decide(admin,rest.ticketId(),new CaseController.Decision(true,"반품 승인"));
+        cases.ship(buyer,rest.ticketId(),new CaseController.Tracking("kr.cjlogistics","400000000012"));
+        cases.receive(seller,rest.ticketId());
+        itemRefunds.refund(admin,rest.ticketId(),proof);
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("REFUNDED");
+        assertThat(state("select amount from settlements where id=?",payout)).isEqualTo("0");
+        assertThat(state("select count(*) from public_trades where order_id=?",order.getId())).isEqualTo("0");
+    }
+
+    @Test
+    void batchPaymentPreservesAllocationsAndRecordsOneTransfer() {
+        var first=draft(null);
+        var a=confirm(first);
+        listing=anotherListing(seller);
+        var b=confirm(draft(null));
+        var request=new PayoutBatchController.Request(UUID.randomUUID(),profile.accountId(),List.of(a,b));
+        var claimed=batches.claim(admin,request).data();
+        assertThat(claimed.amount()).isEqualTo(25800L);
+        assertThatThrownBy(()->settlements.change(admin,a,SettlementService.Action.PAY,
+            new SettlementService.Receipt("test-"+a,12500,profile.accountId()),null)).isInstanceOf(BusinessException.class);
+        var receipt=new SettlementService.Receipt("bank-"+a,claimed.amount(),profile.accountId());
+        assertThat(batches.pay(admin,claimed.id(),receipt).data().status()).isEqualTo("PAID");
+        assertThat(batches.pay(admin,claimed.id(),receipt).data().status()).isEqualTo("PAID");
+        assertThat(state("select count(*) from transfer_receipts where transfer_id=?",claimed.id())).isEqualTo("1");
+    }
+
+    @Test
+    void reviewsHiddenOrRefundedAreExcludedFromEveryPublicTotal() {
+        var order=draft(null);
+        confirm(order);
+        var written=reviews.create(buyer,order.getId(),
+                new com.kant.cardhub.review.api.ReviewController.CreateReviewRequest(5,List.of(),"좋아요")).data();
+        assertThat(shop.seller(seller).data().reviewerCount()).isOne();
+        community.moderate(admin,written.id(),new CommunityController.Moderation(true,"신고"));
+        assertThat(shop.seller(seller).data().reviewerCount()).isZero();
+        community.moderate(admin,written.id(),new CommunityController.Moderation(false,"확인"));
+        var refund=requests.adminRefund(admin,order.getId(),"환불");
+        refunds.prepare(refund.getId());
+        refunds.finalizeRefund(refund.getId(),1,PaymentGateway.PaymentGatewayResult.approved("CANCELED",Instant.now()));
+        assertThat(shop.seller(seller).data().reviewCount()).isZero();
+        assertThat(reviews.sellerReviews(seller,0,10).data().totalCount()).isZero();
+        assertThat(reviews.mine(buyer,order.getId()).data().id()).isEqualTo(written.id());
+    }
+
+    @Test
+    void agreedListingAcceptsBackupButNoSecondAgreement() {
+        var first=offers.create(buyer,listing,8000);
+        db.update("update offers set expires_at=now()+interval '1 hour' where id=?",first.id());
+        var agreed=offers.respond(seller,first.id(),OfferDecision.ACCEPT,null);
+        assertThat(agreed.expiresAt()).isAfter(Instant.now().plusSeconds(86390));
+        var backup=offers.create(user("USER"),listing,9000);
+        assertThatThrownBy(()->offers.respond(seller,backup.id(),OfferDecision.ACCEPT,null)).isInstanceOf(BusinessException.class);
+        assertThat(listings.detail(listing).offerAgreed()).isTrue();
+        assertThat(offers.mine(seller,com.kant.cardhub.offer.application.OfferRole.SELLER,0,20,null).items()).hasSize(2);
+    }
+
     private Order draft(UUID offer) {
         return orders.createSingle(buyer,listing,offer,"Seoul test address");
     }

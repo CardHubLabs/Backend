@@ -15,6 +15,13 @@ public interface PaymentGateway {
 
     PaymentGatewayResult cancel(CancelRequest request);
 
+    default boolean supportsItemRefund(String key,String orderNo,long total) { return false; }
+
+    record ItemCancel(String key,String orderNo,long total,long amount,long remaining,String ticket) {}
+    record ItemReceipt(String transactionKey,Instant completedAt) {}
+    // A missing or unverified receipt remains pending and must never affect balances.
+    default ItemReceipt cancelItems(ItemCancel request) { return null; }
+
     record ConfirmRequest(
             String paymentKey,
             String tossOrderId,

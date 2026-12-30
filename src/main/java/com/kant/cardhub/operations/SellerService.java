@@ -43,17 +43,19 @@ public class SellerService {
     public Profile apply(UUID userId, Application req) {
         users.requireActive(userId);
         requireChangeAllowed(userId);
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from seller_profiles where user_id=? and seller_type='SOLE_TRADER')",Boolean.class,userId))
+                && !"SOLE_TRADER".equals(req.sellerType())) throw new BusinessException(ErrorCode.CONFLICT);
         var phone = cipher.encrypt(req.phone());
         var email = cipher.encrypt(req.email().trim());
         db.update("""
             insert into seller_profiles(user_id,seller_type,phone_ciphertext,email_ciphertext,key_version,
                 verification_id,requested_at)
-            values(?, 'INDIVIDUAL', ?, ?, ?, ?, current_timestamp)
-            on conflict(user_id) do update set phone_ciphertext=excluded.phone_ciphertext,
+            values(?, ?, ?, ?, ?, ?, current_timestamp)
+            on conflict(user_id) do update set seller_type=excluded.seller_type,phone_ciphertext=excluded.phone_ciphertext,
                 email_ciphertext=excluded.email_ciphertext,key_version=excluded.key_version,
                 verification_id=excluded.verification_id,requested_at=current_timestamp,
                 verified_at=null,verified_by=null,evidence_ref=null,rejected_at=null,rejection_reason=null
-            """,userId,phone.ciphertext(),email.ciphertext(),phone.keyVersion(),UUID.randomUUID());
+            """,userId,req.sellerType(),phone.ciphertext(),email.ciphertext(),phone.keyVersion(),UUID.randomUUID());
         return profile(userId);
     }
 
@@ -144,7 +146,9 @@ public class SellerService {
         MarketAudit.changed(db.update("""
             update seller_profiles set verified_at=current_timestamp,verified_by=?,evidence_ref=?
             where user_id=? and verification_id=? and verified_at is null and rejected_at is null
-            """,actor,req.evidenceRef(),seller,req.verificationId()));
+            and (seller_type='INDIVIDUAL' or exists(select 1 from business_applications b
+                where b.verification_id=seller_profiles.verification_id and b.seller_id=user_id and b.checked_by=? and b.checked_account=?))
+            """,actor,req.evidenceRef(),seller,req.verificationId(),actor,req.accountId()));
         MarketAudit.changed(db.update("""
             update payout_accounts set verified_at=current_timestamp,verified_by=?
             where seller_id=? and id=? and retired_at is null

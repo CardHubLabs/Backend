@@ -75,7 +75,8 @@ public class PaymentPreparationService {
                 order.getId(), command.buyerId(), command.idempotencyKey(), command.paymentKey(),
                 command.tossOrderId(), command.amount(), clock.instant());
         paymentRepository.save(payment);
-        return new Preparation(payment.getId(), PaymentStatus.CONFIRMING, true);
+        return new Preparation(payment.getId(), PaymentStatus.CONFIRMING, true,
+                order.getItems().size()>1 && orderRepository.isBusinessOrder(order.getId()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -97,7 +98,10 @@ public class PaymentPreparationService {
         return new RetryAttempt(payment, true);
     }
 
-    public record Preparation(java.util.UUID paymentId, PaymentStatus status, boolean callGateway) {
+    public record Preparation(java.util.UUID paymentId, PaymentStatus status, boolean callGateway, boolean requiresPartial) {
+        public Preparation(java.util.UUID paymentId, PaymentStatus status, boolean callGateway) {
+            this(paymentId,status,callGateway,false);
+        }
     }
 
     public record RetryAttempt(Payment payment, boolean callGateway) {

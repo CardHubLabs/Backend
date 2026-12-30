@@ -48,6 +48,15 @@ public class StubPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public boolean supportsItemRefund(String key,String orderNo,long total) { return true; }
+
+    @Override
+    public ItemReceipt cancelItems(ItemCancel request) {
+        if(request.key().startsWith("refund_unknown_")) return null;
+        return new ItemReceipt("stub-"+request.ticket(),java.time.Instant.now());
+    }
+
+    @Override
     public PaymentGatewayResult cancel(CancelRequest request) {
         if (request.paymentKey().startsWith("refund_unknown_")) {
             return PaymentGatewayResult.unknown("STUB_REFUND_TIMEOUT");

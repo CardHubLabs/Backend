@@ -28,7 +28,7 @@ public class SupportService {
     private final NotificationService notifications;
     private final ActiveUserLock users;
 
-    public enum Category { FAKE, WRONG_ITEM, DAMAGED, NOT_SHIPPED, NOT_RECEIVED, LISTING, USER, OTHER }
+    public enum Category { FAKE, WRONG_ITEM, DAMAGED, NOT_SHIPPED, NOT_RECEIVED, LISTING, USER, OTHER, WITHDRAWAL }
     public record Request(@NotNull Category category, UUID orderId, UUID listingId, UUID reportedUserId,
                           @NotBlank @Size(max=2000) String body) {}
 
@@ -94,7 +94,8 @@ public class SupportService {
             db.queryForObject("select id from support_tickets where id=? for update",UUID.class,id);
             if (Boolean.TRUE.equals(db.queryForObject("""
                 select exists(select 1 from order_returns where ticket_id=? and
-                    (status in ('REQUESTED','APPROVED','SHIPPED','DISPUTED') or (status='RECEIVED' and ? <> 'REFUNDED')))
+                    (status in ('REQUESTED','APPROVED','SHIPPED','DISPUTED') or (status='RECEIVED' and ? <> 'REFUNDED'
+                      and not exists(select 1 from item_refunds x where x.ticket_id=order_returns.ticket_id and x.state='APPROVED'))))
                 """,Boolean.class,id,order.getStatus().name())))
                 throw new BusinessException(ErrorCode.CONFLICT,"반품과 환불 처리를 먼저 완료해 주세요.");
             order.closeDispute();

@@ -38,8 +38,9 @@ public class SettlementService {
     public void schedule(Order order) {
         audit.requireClear(order.getId());
         var seller = sellers.profile(order.getSellerId());
-        long fee = fee(order.getItemSubtotal(),order.getFeeBps());
-        long net = order.getTotalAmount()-fee;
+        long retained=order.getItems().stream().filter(i->!i.isReturned()).mapToLong(i->i.getUnitPrice()).sum();
+        long fee = fee(retained,order.getFeeBps());
+        long net = retained+order.getShippingFee()-fee;
         UUID id = UUID.randomUUID();
         boolean reviewed=Boolean.TRUE.equals(db.queryForObject(
                 """
@@ -51,7 +52,7 @@ public class SettlementService {
             insert into settlements(id,order_id,seller_id,account_id,goods,shipping,fee,amount,status,created_at,updated_at)
             values(?,?,?,?,?,?,?,?,?,current_timestamp,current_timestamp)
             """,id,order.getId(),order.getSellerId(),seller.ready()?seller.accountId():null,
-                order.getItemSubtotal(),order.getShippingFee(),fee,net,state);
+                retained,order.getShippingFee(),fee,net,state);
         history(id,null,state,net,null,reviewed?"DISPUTE_REVIEW":null);
         notifications.send(new NotificationCommand(order.getSellerId(), NotificationType.SETTLEMENT,
                 "정산 내역이 등록됐습니다.", "판매자 정보에서 지급 상태를 확인해 주세요.",
@@ -108,6 +109,12 @@ public class SettlementService {
             if (Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from provider_differences where order_id=?)",
                     Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"PG 거래 내역과 일치하지 않아 정산할 수 없습니다.");
             if (!"CONFIRMED".equals(status)) throw conflict();
+            if(Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from business_orders b join orders o on b.order_id=o.id
+                    join seller_profiles p on p.user_id=o.seller_id where b.order_id=?
+                    and (b.withdraw_until is null or b.withdraw_until>now() or p.seller_type<>'SOLE_TRADER'
+                         or p.verified_at is null))
+                """,Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"사업자 심사와 청약철회 기간을 확인해 주세요.");
             if(!sellers.profile(s.seller()).ready()) {
                 boolean verified=Boolean.TRUE.equals(db.queryForObject("""
                     select exists(select 1 from settlements s join users u on u.id=s.seller_id
@@ -204,6 +211,11 @@ public class SettlementService {
     }
 
     public void requireRefundable(UUID orderId) {
+        if(Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from item_refunds where order_id=? and state<>'CLOSED')
+                or exists(select 1 from business_orders b join orders o on o.id=b.order_id
+                    where b.order_id=? and o.status in ('SHIPPED','DELIVERED','CONFIRMED'))
+            """,Boolean.class,orderId,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"품목별 환불 내역에서 처리해 주세요.");
         if (lock(orderId).filter(s -> s.claimant()!=null).isPresent())
             throw new BusinessException(ErrorCode.CONFLICT,"송금 결과를 은행에서 확인한 뒤 지급 증빙 또는 미송금 확인을 등록해 주세요.");
         if (Boolean.TRUE.equals(db.queryForObject("""

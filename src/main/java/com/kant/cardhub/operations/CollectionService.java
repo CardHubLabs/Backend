@@ -40,7 +40,7 @@ public class CollectionService {
               select i.*,o.buyer_id,o.fee_bps,coalesce(o.confirmed_at,o.created_at) settled,
                 sum(i.unit_price) over(partition by o.id order by i.id) subtotal
               from orders o join order_items i on i.order_id=o.id
-              where (o.buyer_id=? or o.seller_id=?) and (o.status='CONFIRMED' or
+              where i.returned_at is null and (o.buyer_id=? or o.seller_id=?) and (o.status='CONFIRMED' or
                   (o.status='REFUND_REQUESTED' and o.refund_origin='CONFIRMED'))
             )
             select i.*,v.language,coalesce(en.card_id,v.card_id) card_id,coalesce(v.image_url,en.image_url,c.thumbnail_url,c.image_url) image_url,

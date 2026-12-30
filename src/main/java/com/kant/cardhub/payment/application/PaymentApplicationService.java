@@ -44,7 +44,10 @@ public class PaymentApplicationService {
         }
         PaymentGateway.PaymentGatewayResult gatewayResult;
         try {
-            gatewayResult = paymentGateway.confirm(new PaymentGateway.ConfirmRequest(
+            gatewayResult = preparation.requiresPartial() && !paymentGateway.supportsItemRefund(
+                    command.paymentKey(),command.tossOrderId(),command.amount())
+                    ? PaymentGateway.PaymentGatewayResult.unknown("PARTIAL_CAPABILITY_UNVERIFIED")
+                    : paymentGateway.confirm(new PaymentGateway.ConfirmRequest(
                     command.paymentKey(), command.tossOrderId(), command.amount(), command.idempotencyKey()));
         } catch (RuntimeException exception) {
             gatewayResult = PaymentGateway.PaymentGatewayResult.unknown("GATEWAY_CALL_FAILED");

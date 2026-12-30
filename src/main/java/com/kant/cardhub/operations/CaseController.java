@@ -186,6 +186,8 @@ public class CaseController {
     @Transactional
     public ApiResponse<Void> request(@CurrentUserId UUID actor,@PathVariable UUID id,
                                       @Valid @RequestBody ReturnRequest input) {
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from business_orders where order_id=?)",Boolean.class,id)))
+            throw new BusinessException(ErrorCode.CONFLICT,"사업자 판매는 반품할 품목을 선택해 주세요.");
         var status=db.query("select status from orders where id=? and buyer_id=? and dispute_open for update",
             (r,n)->r.getString(1),id,actor).stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.FORBIDDEN));
         var t=ticket(actor,input.ticketId(),true);
