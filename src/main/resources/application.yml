@@ -84,6 +84,8 @@ cardhub:
     connect-timeout: "${SWEETTRACKER_CONNECT_TIMEOUT:3s}"
     read-timeout: "${SWEETTRACKER_READ_TIMEOUT:7s}"
   fee-waived: "${CARDHUB_FEE_WAIVED:true}"
+  fee-waived-until: "${CARDHUB_FEE_WAIVED_UNTIL:}"
+  seller-review-days: "${CARDHUB_SELLER_REVIEW_DAYS:0}"
   unfinished-signup-cleanup: "${CARDHUB_UNFINISHED_SIGNUP_CLEANUP:false}"
   reconciliation:
     enabled: "${CARDHUB_RECONCILIATION_ENABLED:false}"
@@ -94,5 +96,6 @@ cardhub:
   worker:
     enabled: "${CARDHUB_WORKER_ENABLED:false}"
     batch-size: "${CARDHUB_WORKER_BATCH_SIZE:20}"
+    tracking-limit-per-minute: "${CARDHUB_WORKER_TRACKING_LIMIT_PER_MINUTE:100}"
     poll-delay: "${CARDHUB_WORKER_POLL_DELAY:1000}"
     lease-timeout: "${CARDHUB_WORKER_LEASE_TIMEOUT:PT5M}"

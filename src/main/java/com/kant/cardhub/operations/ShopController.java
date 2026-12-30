@@ -109,7 +109,9 @@ public class ShopController {
     public ApiResponse<Dashboard> mine(@CurrentUserId UUID user) {
         var profile = profile(user);
         return ApiResponse.success(db.queryForObject("""
-            select coalesce(sum(item_subtotal) filter(where status='CONFIRMED'),0),
+            select coalesce(sum(item_subtotal-coalesce((
+                    select sum(goods) from item_refunds r where r.order_id=orders.id and r.state='APPROVED'
+                ),0)) filter(where status='CONFIRMED'),0),
                 count(*) filter(where status='PAID' and not dispute_open), count(*) filter(where status='PAID' and not dispute_open and ship_by<now()),
                 (select count(*) from offers where seller_id=? and status='PENDING' and expires_at>now()),
                 (select coalesce(sum(amount),0) from settlements where seller_id=? and status='SCHEDULED'),

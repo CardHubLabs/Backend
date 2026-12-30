@@ -35,11 +35,17 @@ public final class OnePieceSnapshot {
                 reviews.add(new Review(null, "Missing or invalid card number, image ID, name or set", payload));
                 continue;
             }
-            if ("OP05-067".equals(number) && "OP09-051_p2".equals(imageId) && name.contains("Buggy")) {
-                reviews.add(new Review(imageId,"Mismatched OP09-051 card number",payload));
-                continue;
-            }
             String key = source.category() + ":" + source.setCode() + ":" + (number == null ? "" : number) + ":" + imageId;
+            // Preserve source identity even where the publisher supplied an image ID as the card number.
+            if(number!=null && number.matches("P-(029_r1|030_r1|041_r1|061_r1|05[789]_p1|060_p1)"))
+                number=number.substring(0,5);
+            if ("OP05-067".equals(number) && "OP09-051_p2".equals(imageId)) {
+                if(!"OP-09".equals(source.setCode()) || !name.startsWith("Buggy")) {
+                    reviews.add(new Review(imageId,"Mismatched OP09-051 card number",payload));
+                    continue;
+                }
+                number="OP09-051";
+            }
             if (key.length() > 500) {
                 reviews.add(new Review(null, "Source key exceeds limit", payload));
                 continue;
@@ -59,6 +65,7 @@ public final class OnePieceSnapshot {
             ObjectNode attributes = mapper.createObjectNode();
             for (String field : List.of("date_scraped", "don_id", "optcg_don_name", "card_color","card_cost","card_type","set_id", "set_name")) {
                 JsonNode value = row.get(field);
+                if ((value==null || value.isNull()) && field.startsWith("card_")) value=row.get(field.substring(5));
                 if (value != null && !value.isNull()) attributes.set(field, value);
             }
             if (normalized.matches(".*\\bsp\\b.*") || normalized.contains("special rare"))

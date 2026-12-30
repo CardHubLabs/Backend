@@ -23,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -166,7 +167,7 @@ public class OrderController {
     }
 
     public record Memo(@jakarta.validation.constraints.Size(max=200) String deliveryMemo) {}
-    @org.springframework.web.bind.annotation.PatchMapping("/orders/{orderId}/shipping-memo")
+    @PatchMapping("/orders/{orderId}/shipping-memo")
     public ApiResponse<Void> memo(@CurrentUserId UUID user,@PathVariable UUID orderId,@Valid @RequestBody Memo input) {
         orderService.memo(user,orderId,input.deliveryMemo());
         return ApiResponse.empty();
@@ -320,14 +321,14 @@ public class OrderController {
             long shippingFee,
             String primaryImageStorageKey,
             String language, UUID englishVariantId, com.kant.cardhub.listing.domain.Grading grading,
-            CatalogView.VariantCard card
+            CatalogView.VariantCard card,Instant returnedAt
     ) {
         static OrderItemResponse from(OrderItem item, CatalogView.VariantCard card) {
             return new OrderItemResponse(
                     item.getId(), item.getListingId(), item.getCardVariantId(),
                     item.getListingTitle(), item.getUnitPrice(), item.getSourceOfferId(), item.getListPrice(),
                     item.getCardConditionSnapshot(), item.getShippingFeeSnapshot(),
-                    item.getPrimaryImageStorageKey(), item.getLanguageSnapshot(), item.getEnglishVariantSnapshot(), item.getGrading(),card);
+                    item.getPrimaryImageStorageKey(), item.getLanguageSnapshot(), item.getEnglishVariantSnapshot(), item.getGrading(),card,item.getReturnedAt());
         }
     }
 

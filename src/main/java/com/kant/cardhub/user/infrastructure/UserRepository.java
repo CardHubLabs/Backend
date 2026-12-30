@@ -38,6 +38,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query(value = """
             select exists(select 1 from settlements where seller_id=:userId
                               and status in ('SCHEDULED','HELD','RECOVERY_REQUIRED'))
+                or exists(select 1 from item_refunds x join orders o on o.id=x.order_id
+                          where o.seller_id=:userId and x.recovery_due>0 and x.recovered_at is null)
                 or exists(select 1 from support_tickets t left join orders o on t.order_id=o.id
                           where t.status='OPEN' and (t.user_id=:userId or o.seller_id=:userId))
                 or exists(select 1 from orders

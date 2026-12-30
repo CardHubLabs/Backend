@@ -56,8 +56,9 @@ public class SupportService {
         if (req.reportedUserId()!=null && !Boolean.TRUE.equals(db.queryForObject(
                 "select exists(select 1 from users where id=? and status='ACTIVE')",Boolean.class,req.reportedUserId())))
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        Order order=null;
         if (dispute) {
-            var order = lock(req.orderId());
+            order = lock(req.orderId());
             order.openDispute(user);
             settlements.freeze(req.orderId(),req.category().name());
         }
@@ -66,8 +67,10 @@ public class SupportService {
             insert into support_tickets(id,user_id,order_id,listing_id,reported_user_id,category,body,status,dispute,created_at)
             values(?,?,?,?,?,?,?,'OPEN',?,current_timestamp)
             """,id,user,req.orderId(),req.listingId(),req.reportedUserId(),req.category().name(),req.body().trim(),dispute);
-        if (dispute) notifications.send(new NotificationCommand(lock(req.orderId()).getSellerId(),
-                NotificationType.DISPUTE_UPDATE,"거래 분쟁이 접수되었습니다.","고객센터에서 확인해 주세요.",
+        if (dispute) notifications.send(new NotificationCommand(order.getSellerId(),
+                NotificationType.DISPUTE_UPDATE,"거래 분쟁이 접수되었습니다.",
+                order.getOrderNo()+("PAID".equals(order.getStatus().name())
+                    ? " · 확인이 끝날 때까지 발송하지 마세요." : " · 고객센터에서 확인해 주세요."),
                 "SUPPORT",id,"open:"+id));
         return id;
     }

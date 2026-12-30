@@ -11,7 +11,12 @@ import org.springframework.stereotype.Service;
 public class CertificateService {
     private final JdbcTemplate db;
     private final boolean enabled;
-    public CertificateService(JdbcTemplate db,@Value("${PSA_API_TOKEN:}") String token) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public CertificateService(JdbcTemplate db,@Value("${PSA_API_TOKEN:}") String token,
+                              @Value("${PSA_LOOKUP_ENABLED:}") String configured) {
+        this(db,Boolean.parseBoolean(configured)?"enabled":token);
+    }
+    CertificateService(JdbcTemplate db,String token) {
         this.db=db;
         this.enabled=!token.isBlank();
     }

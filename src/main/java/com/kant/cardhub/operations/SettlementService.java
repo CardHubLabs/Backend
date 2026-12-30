@@ -66,11 +66,16 @@ public class SettlementService {
         return db.queryForList("""
             select s.id,s.order_id,s.seller_id,s.account_id,s.goods,s.shipping,s.fee,s.amount,s.status,
                    case when ?::uuid is null then s.claimed_by end as claimed_by,s.claimed_at,
-                   s.paid_at,s.created_at,o.order_no,a.bank,a.last_four from settlements s join orders o on o.id=s.order_id
+                   s.paid_at,s.created_at,o.order_no,a.bank,a.last_four,b.withdraw_until,
+                   case when ?::uuid is null and w.reviewed_at is null then w.reasons end as watch_reasons,
+                   (select coalesce(sum(recovery_due),0) from item_refunds
+                       where order_id=s.order_id and recovered_at is null) as item_recovery_due
+            from settlements s join orders o on o.id=s.order_id
             left join payout_accounts a on a.id=s.account_id
+            left join trade_watch w on w.order_id=o.id left join business_orders b on b.order_id=o.id
             where (?::uuid is null or s.seller_id=?) and (?='' or s.status=any(string_to_array(?,',')))
             order by case when ? then s.created_at end asc,s.created_at desc,s.id limit 50 offset ?
-            """,seller,seller,seller,String.join(",",states),String.join(",",states),oldest,MarketAudit.offset(page));
+            """,seller,seller,seller,seller,String.join(",",states),String.join(",",states),oldest,MarketAudit.offset(page));
     }
 
     public List<Map<String,Object>> history(UUID id) {

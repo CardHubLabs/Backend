@@ -33,6 +33,17 @@ import java.util.List;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfiguration {
 
+    // Events never use authentication credentials, HTTP sessions or the refresh cookie.
+    @Bean
+    @org.springframework.core.annotation.Order(1)
+    SecurityFilterChain eventIngestion(HttpSecurity http) throws Exception {
+        return http.securityMatcher("/api/v1/events")
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(c -> c.disable()).cors(Customizer.withDefaults())
+                .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.POST,"/api/v1/events").permitAll()
+                        .anyRequest().denyAll()).build();
+    }
+
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
@@ -81,7 +92,7 @@ public class SecurityConfiguration {
                                 "/swagger-ui/**",
                                 "/swagger-ui.html"
                         ).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/events", "/api/v1/catalog/cards/*/prepare").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/catalog/cards/*/prepare").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/listings/*/stats").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/catalog/**", "/api/v1/cards/*/bids/top", "/api/v1/certs/*/*", "/api/v1/search/popular",

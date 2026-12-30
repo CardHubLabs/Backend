@@ -33,7 +33,7 @@ public class VerifiedPrices {
                         @NotNull @Pattern(regexp="KRW|USD|EUR") String currency,
                         @NotBlank @Size(max=120) String sourceName, @NotNull LocalDate priceDate,
                         UUID previousId) {}
-    public record Entry(UUID id,PriceGuide.Key key,BigDecimal amount,String currency,String sourceName,LocalDate priceDate) {}
+    public record Entry(UUID id,PriceGuide.Key key,BigDecimal amount,String currency,String sourceName,LocalDate priceDate,UUID sourceVariantId) {}
     public record Review(UUID variantId,Boolean priority,List<Entry> entries) {}
 
     public record Row(UUID variantId, UUID englishVariantId, String name, String cardNumber, String setName,
@@ -65,7 +65,7 @@ public class VerifiedPrices {
     private static Entry entry(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Entry(rs.getObject("id",UUID.class),PriceGuide.Key.parse(rs.getString("segment")),
                 rs.getBigDecimal("amount"),rs.getString("currency"),rs.getString("source_name"),
-                rs.getObject("price_date",LocalDate.class));
+                rs.getObject("price_date",LocalDate.class),rs.getObject("variant_id",UUID.class));
     }
 
     @Transactional(readOnly=true)
@@ -77,9 +77,10 @@ public class VerifiedPrices {
                 WHERE v.id=?
                 """,Boolean.class,target).stream().findFirst().orElse(null);
         List<Entry> entries=db.query("""
-                SELECT * FROM verified_reference_prices WHERE variant_id=? AND retired_at IS NULL
-                ORDER BY segment
-                """,(rs,n)->entry(rs),variant);
+                SELECT * FROM verified_reference_prices WHERE retired_at IS NULL AND (variant_id=?
+                    OR variant_id=(select official_id from verified_edition_sources where trading_id=?))
+                ORDER BY segment,variant_id
+                """,(rs,n)->entry(rs),variant,variant);
         return new Review(variant,priority,entries);
     }
 
@@ -90,11 +91,17 @@ public class VerifiedPrices {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,"가격 기준일과 금액을 확인해 주세요. 원화는 정수만 가능합니다.");
         String segment=new PriceGuide.Key(input.condition(),input.gradingCompany(),input.grade(),input.label()).segment();
         // The target may be an existing local edition or its English anchor.
-        var selected=catalog.variantEditions(target).stream().filter(v->v.variantId().equals(target)).findFirst().orElseThrow();
+        var editions=catalog.variantEditions(target);
+        var selected=editions.stream().filter(v->v.variantId().equals(target) || target.equals(v.officialVariantId()))
+                .findFirst().orElseThrow(()->new BusinessException(ErrorCode.CONFLICT));
         UUID variant;
         if (selected.language()==language) {
-            catalog.requireListable(target);
-            variant=target;
+            variant=selected.variantId();
+            if(input.previousId()!=null && selected.officialVariantId()!=null && Boolean.TRUE.equals(db.queryForObject("""
+                    select exists(select 1 from verified_reference_prices r join verified_edition_sources s on s.official_id=r.variant_id
+                    where s.trading_id=? and r.id=? and r.retired_at is null)
+                    """,Boolean.class,variant,input.previousId()))) variant=selected.officialVariantId();
+            catalog.requireListable(selected.variantId());
         } else {
             variant=catalog.tradingEdition(target,language);
         }

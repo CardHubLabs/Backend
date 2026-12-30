@@ -284,7 +284,7 @@ public class TossPaymentGateway implements PaymentGateway {
             String reason="Foil return "+request.ticket();
             if(!matches(before,request)) return null;
             if(before.balanceAmount()==request.remaining()) return receipt(before,request,reason);
-            if(before.balanceAmount()!=request.remaining()+request.amount()
+            if(before.status()==null || before.balanceAmount()!=request.remaining()+request.amount()
                     || !java.util.Set.of("DONE","PARTIAL_CANCELED").contains(before.status())
                     || (request.remaining()>0 && !Boolean.TRUE.equals(before.isPartialCancelable()))) return null;
             if(before.cancels()!=null && before.cancels().stream().anyMatch(c->reason.equals(c.cancelReason()))) return null;
@@ -309,7 +309,9 @@ public class TossPaymentGateway implements PaymentGateway {
                 && Long.valueOf(req.amount()).equals(c.cancelAmount()) && c.transactionKey()!=null && !c.transactionKey().isBlank()).toList();
         if(lines.size()!=1) return null;
         var line=lines.getFirst();
-        return new ItemReceipt(line.transactionKey(),java.time.OffsetDateTime.parse(line.canceledAt()).toInstant());
+        if(line.canceledAt()==null || line.transactionKey().length()>200) return null;
+        try {return new ItemReceipt(line.transactionKey(),java.time.OffsetDateTime.parse(line.canceledAt()).toInstant());}
+        catch(java.time.DateTimeException malformed) {return null;}
     }
 
     private record CancelBody(String cancelReason, long cancelAmount) {

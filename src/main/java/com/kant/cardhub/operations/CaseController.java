@@ -27,6 +27,7 @@ import java.util.*;
 public class CaseController {
     private final JdbcTemplate db;
     private final ShippingCarrierService carriers;
+    private final com.kant.cardhub.storage.application.ObjectStoragePort storage;
     private final MarketAudit audit;
     private final NotificationService notifications;
     private static final int MAX_BYTES=5*1024*1024;
@@ -64,7 +65,7 @@ public class CaseController {
     public ApiResponse<Map<String,Object>> listing(@PathVariable UUID id) {
         var row=db.queryForList("""
             select l.id,l.seller_id,l.card_variant_id,l.status,l.moderation_status,l.price,l.shipping_fee,
-                l.grading_company,l.grading_grade,l.grading_cert_number,c.name,c.card_number,v.language,
+                l.card_condition,l.grading_label,l.grading_company,l.grading_grade,l.grading_cert_number,c.name,c.card_number,v.language,
                 v.print_type,v.version_type,l.description,link.order_id,link.order_no,
                 s.id as settlement_id,s.status as settlement_status,
                 r.opened_at is not null and r.resolved_at is null as risk_review_required
@@ -78,6 +79,13 @@ public class CaseController {
             left join order_risk_reviews r on r.order_id=link.order_id
             where l.id=?
             """,id).stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.LISTING_NOT_FOUND));
+        row.put("images",db.query("""
+            select id,storage_key,sort_order,thumbnail_storage_key,side from listing_images
+            where listing_id=? order by sort_order,id
+            """,(r,n)->new com.kant.cardhub.listing.application.ListingView.Image(r.getObject(1,UUID.class),
+                storage.publicUrl(r.getString(2)),r.getInt(3),
+                storage.publicUrl(java.util.Objects.requireNonNullElse(r.getString(4),r.getString(2))),
+                com.kant.cardhub.listing.domain.ListingImage.Side.valueOf(r.getString(5))),id));
         return ApiResponse.success(row);
     }
 
@@ -300,7 +308,9 @@ public class CaseController {
         for (UUID recipient:new UUID[]{t.owner(),t.seller()}) {
             if (recipient==null || recipient.equals(actor)) continue;
             notifications.send(new NotificationCommand(recipient,type,title,"고객센터에서 확인해 주세요.",
-                "SUPPORT",t.id(),"case:"+UUID.randomUUID()));
+                "SUPPORT",t.id(),"증빙이 추가되었습니다.".equals(title)
+                  ?"evidence:"+t.id()+":"+actor+":"+recipient+":"+java.time.Instant.now().getEpochSecond()/300
+                  :"case:"+UUID.randomUUID()));
         }
     }
 }

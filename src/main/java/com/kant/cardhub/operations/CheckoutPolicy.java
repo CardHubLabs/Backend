@@ -10,12 +10,20 @@ import org.springframework.stereotype.Component;
 public class CheckoutPolicy {
     private final boolean open;
 
+    public CheckoutPolicy(boolean checkout,boolean pg,boolean manual,boolean offers) {
+        this(checkout,pg,manual,offers,true,true,true);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public CheckoutPolicy(
             @Value("${cardhub.release.checkout:true}") boolean checkout,
             @Value("${cardhub.release.pg-approved:true}") boolean pgApproved,
             @Value("${cardhub.release.manual-settlement-approved:true}") boolean manualApproved,
-            @Value("${cardhub.release.offers-verified:true}") boolean offersVerified) {
-        this.open = checkout && pgApproved && manualApproved && offersVerified;
+            @Value("${cardhub.release.offers-verified:true}") boolean offersVerified,
+            @Value("${cardhub.release.business-verified:true}") boolean business,
+            @Value("${cardhub.release.partial-refund-verified:true}") boolean partial,
+            @Value("${cardhub.release.calendar-verified:true}") boolean calendar) {
+        this.open = checkout && pgApproved && manualApproved && offersVerified && business && partial && calendar;
     }
 
     public boolean blocked() { return !open; }

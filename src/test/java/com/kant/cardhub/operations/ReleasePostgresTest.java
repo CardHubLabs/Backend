@@ -164,8 +164,11 @@ class ReleasePostgresTest {
         Order order = draft(null);
         pay(order);
         assertThatThrownBy(() -> accounts.withdraw(seller)).isInstanceOf(BusinessException.class);
-        db.update("update orders set ship_by=now()-interval '1 hour' where id=?",order.getId());
         var worker = new MarketplaceWorker(db,notifications,accounts);
+        db.update("update orders set ship_by=now()+interval '2 hours' where id=?",order.getId());
+        tx.executeWithoutResult(ignored -> {worker.notifyDeadlines();worker.notifyDeadlines();});
+        assertThat(state("select count(*) from notifications where reference_id=? and type='SHIPMENT_DUE'",order.getId())).isEqualTo("1");
+        db.update("update orders set ship_by=now()-interval '1 hour' where id=?",order.getId());
         tx.executeWithoutResult(ignored -> {
             worker.notifyOverdue();
             worker.notifyOverdue();
@@ -211,6 +214,15 @@ class ReleasePostgresTest {
         var operator = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                 .user(admin.toString()).roles("ADMIN");
         mvc.perform(get("/api/v1/users/me/seller")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/events").contentType("text/plain")
+            .header("Authorization","Bearer unrelated")
+            .content("{\"deviceId\":\""+UUID.randomUUID()+"\",\"events\":[]}")).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/listings/"+listing+"/stats")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/admin/listings/"+listing).with(operator)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.images").isArray()).andExpect(jsonPath("$.data.card_condition").value("NEAR_MINT"));
+        mvc.perform(get("/api/v1/search/popular")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/selling-policy")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/admin/settlement-batches/"+UUID.randomUUID()).with(member)).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/market/cards/"+ANCHOR+"/reference-prices/by-segment"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.variantId").value(ANCHOR.toString()))
                 .andExpect(jsonPath("$.data.segments").isArray());
@@ -376,6 +388,44 @@ class ReleasePostgresTest {
     }
 
     @Test
+    void sellerAndCheckoutFailuresDoNotCountAsBuyerCancellations() {
+        for(int n=0;n<5;n++) {
+            var order=draft(null);
+            db.update("update users set shop_paused=true where id=?",seller);
+            orders.cancel(buyer,order.getId());
+            db.update("update users set shop_paused=false where id=?",seller);
+            assertThat(state("select unpaid_cause from orders where id=?",order.getId())).isEqualTo("SELLER_NOT_READY");
+        }
+        assertThat(state("select count(*) from orders where buyer_id=? and unpaid_ended_at is not null",buyer)).isEqualTo("0");
+        assertThat(draft(null)).isNotNull();
+    }
+
+    @Test
+    void repeatedPairAndDoubleAnExactSegmentMedianFlagWithoutHoldingPayment() {
+        UUID variant=UUID.randomUUID();
+        db.update("""
+            insert into card_variants(id,card_id,language,version,version_type,print_type,is_listable,created_at,updated_at)
+            select ?,card_id,'EN',?,'NORMAL','UNKNOWN',true,now(),now() from card_variants where id=?
+            """,variant,variant.toString(),ANCHOR);
+        db.update("update listings set card_variant_id=? where id=?",variant,listing);
+        confirm(draft(null));
+        listing=anotherListing(seller);
+        db.update("update listings set card_variant_id=?,card_condition='MINT',price=50000 where id=?",variant,listing);
+        var different=draft(null);
+        confirm(different);
+        assertThat(state("select count(*) from trade_watch where order_id=?",different.getId())).isEqualTo("0");
+        listing=anotherListing(seller);
+        db.update("update listings set card_variant_id=?,price=20000 where id=?",variant,listing);
+        var third=draft(null);
+        var payout=confirm(third);
+        assertThat(state("select reasons from trade_watch where order_id=?",third.getId())).isEqualTo("REPEAT_PAIR,PRICE_2X");
+        assertThat(state("select status from settlements where id=?",payout)).isEqualTo("SCHEDULED");
+        assertThat(settlements.list(seller,0)).allSatisfy(row->assertThat(row.get("watch_reasons")).isNull());
+        workQueue.reviewWatch(admin,third.getId(),new OperationsController.Reason("실물과 금액 검토"));
+        assertThat(state("select reviewed_by from trade_watch where order_id=?",third.getId())).isEqualTo(admin.toString());
+    }
+
+    @Test
     void repeatedCancellationsBlockOnlyNewReservationsForOneHour() {
         for (int n=0;n<5;n++) {
             var order=draft(null);
@@ -503,8 +553,7 @@ class ReleasePostgresTest {
         assertThat(state("select count(*) from public_trades where order_id=?",order.getId())).isEqualTo("1");
     }
 
-    @Test
-    void soleTraderBundleReturnsOnlyTheSelectedItem() {
+    private void approveBusiness() {
         db.update("update listings set status='HIDDEN' where id=?",listing);
         var disclosure=new BusinessSellerController.Disclosure("Foil","대표","1234567890","제2027-서울-001",
                 "서울시","0212345678","qa@example.org","서울시 반품처");
@@ -515,6 +564,34 @@ class ReleasePostgresTest {
         business.approve(admin,seller,new BusinessSellerController.Decision(check,true,true,true));
         assertThat(business.publicInfo(seller).data()).isEqualTo(disclosure);
         db.update("update listings set status='ACTIVE' where id=?",listing);
+    }
+
+    @Test
+    void returnAfterBusinessTransferRecordsRecoveryWithoutRewritingBankReceipt() {
+        approveBusiness();
+        var order=draft(null);
+        var payout=confirm(order);
+        db.update("update business_orders set withdraw_until=now()-interval '1 day' where order_id=?",order.getId());
+        settlements.change(admin,payout,SettlementService.Action.CLAIM,null,null);
+        var receipt=new SettlementService.Receipt("bank-"+payout,12500,profile.accountId());
+        settlements.change(admin,payout,SettlementService.Action.PAY,receipt,null);
+        var request=new ItemRefundController.Request(List.of(order.getItems().getFirst().getId()),
+                SupportService.Category.FAKE,"위조 증빙",null);
+        var ticket=itemRefunds.request(buyer,order.getId(),request).data().ticketId();
+        cases.decide(admin,ticket,new CaseController.Decision(true,"승인"));
+        cases.ship(buyer,ticket,new CaseController.Tracking("kr.cjlogistics","545"+System.nanoTime()));
+        cases.receive(seller,ticket);
+        itemRefunds.refund(admin,ticket,new OperationsController.Reason("반품 확인"));
+        assertThat(itemRefunds.detail(ticket).data().get("recovery_due")).isEqualTo(12500L);
+        assertThat(state("select payout_ref from settlements where id=?",payout)).isEqualTo(receipt.reference());
+        assertThatThrownBy(()->accounts.withdraw(seller)).isInstanceOf(BusinessException.class);
+        itemRefunds.recover(admin,ticket,new ItemRefundController.Recovery("credit-"+ticket,12500));
+        assertThat(itemRefunds.detail(ticket).data().get("recovered_at")).isNotNull();
+    }
+
+    @Test
+    void soleTraderBundleReturnsOnlyTheSelectedItem() {
+        approveBusiness();
         var other=anotherListing(seller);
         var order=orders.create(buyer,List.of(listing,other),"Seoul test address");
         pay(order);
@@ -538,6 +615,8 @@ class ReleasePostgresTest {
         assertThat(itemRefunds.refund(admin,ticket,proof).data().state()).isEqualTo("APPROVED");
         assertThat(itemRefunds.list(buyer,order.getId()).data().getFirst().get("item_ids")).isEqualTo(List.of(item));
         assertThat(state("select amount from settlements where id=?",payout)).isEqualTo("12500");
+        assertThat(shop.mine(seller).data().revenue()).isEqualTo(10000L);
+        assertThat(settlements.list(seller,0)).hasSize(1);
         assertThat(state("select count(*) from public_trades where order_id=?",order.getId())).isEqualTo("1");
         assertThat(collection.portfolio(buyer,null).quantity()).isEqualTo(1);
         assertThatThrownBy(()->itemRefunds.request(buyer,order.getId(),input)).isInstanceOf(BusinessException.class);

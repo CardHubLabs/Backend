@@ -217,7 +217,10 @@ public class OfferService {
             }
         }
         for (Offer other : offerRepository.findAllByListingIdAndStatusInForUpdate(listingId, EXPIRABLE)) {
-            if (other.expireForListingBlock(now)) recordExpiry(other, now);
+            if (other.expireForListingBlock(now)) {
+                actionRepository.save(OfferAction.create(other.getId(),null,OfferActionType.EXPIRED,null,now));
+                eventPorts.forEach(port -> port.onExpired(other.getBuyerId(),other.getId(),"offer-expired:sold:"+other.getId()));
+            }
         }
     }
 
@@ -230,7 +233,8 @@ public class OfferService {
 
     private void recordExpiry(Offer offer, Instant now) {
         actionRepository.save(OfferAction.create(offer.getId(), null, OfferActionType.EXPIRED, null, now));
-        eventPorts.forEach(port -> port.onExpired(offer.getBuyerId(), offer.getId(), "offer-expired:" + offer.getId()));
+        for(UUID recipient:List.of(offer.getBuyerId(),offer.getSellerId()))
+            eventPorts.forEach(port -> port.onExpired(recipient,offer.getId(),"offer-expired:"+offer.getId()+":"+recipient));
     }
 
     @Transactional
@@ -244,12 +248,7 @@ public class OfferService {
         for (Offer offer : offers) {
             if (offer.expire(now)) {
                 expired++;
-                actionRepository.save(OfferAction.create(
-                        offer.getId(), null, OfferActionType.EXPIRED, null, now
-                ));
-                eventPorts.forEach(port -> port.onExpired(
-                        offer.getBuyerId(), offer.getId(), "offer-expired:" + offer.getId()
-                ));
+                recordExpiry(offer, now);
             }
         }
         return expired;

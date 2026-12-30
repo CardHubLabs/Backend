@@ -52,7 +52,11 @@ public class ShipmentTrackingService {
         return result;
     }
 
-    public void poll(UUID shipmentId) {
+    public void poll(UUID shipmentId) { poll(shipmentId,false); }
+
+    public void pollOrFail(UUID shipmentId) { poll(shipmentId,true); }
+
+    private void poll(UUID shipmentId,boolean propagate) {
         Shipment shipment = shipmentRepository.findById(shipmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found: " + shipmentId));
         try {
@@ -61,6 +65,7 @@ public class ShipmentTrackingService {
             finalizer.apply(shipmentId, result);
         } catch (RuntimeException exception) {
             finalizer.recordFailure(shipmentId);
+            if(propagate) throw exception;
         }
     }
 

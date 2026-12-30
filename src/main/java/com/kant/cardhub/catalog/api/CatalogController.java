@@ -91,6 +91,7 @@ public class CatalogController {
             @RequestParam(required = false) GameCode gameCode,
             @Parameter(description = "한·일·영 카드 이름 또는 카드 번호", example = "피카츄")
             @RequestParam(required = false) @Size(max = 100) String query,
+            @RequestParam(required = false) @Size(max = 100) String q,
             @RequestParam(required = false) @Size(max = 100) String rarity,
             @RequestParam(required = false) VersionType versionType,
             @RequestParam(required = false) com.kant.cardhub.listing.domain.CardCondition condition,
@@ -105,7 +106,7 @@ public class CatalogController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size
     ) {
         return ApiResponse.success(catalogService.cards(
-                setId, gameCode, query, rarity, versionType, onlyListed, minPrice, maxPrice, sort, page, size, packKey, language,condition,color,cost,cardType));
+                setId, gameCode, query==null?q:query, rarity, versionType, onlyListed, minPrice, maxPrice, sort, page, size, packKey, language,condition,color,cost,cardType));
     }
 
     @GetMapping("/catalog/cards/rarities")

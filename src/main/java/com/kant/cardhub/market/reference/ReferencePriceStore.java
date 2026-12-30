@@ -58,6 +58,7 @@ public class ReferencePriceStore {
             JOIN cards dest ON dest.id=target.card_id AND dest.detail_status<>'REVIEW'
             LEFT JOIN fx_rates fx ON fx.currency=p.currency
             WHERE (p.variant_id=? OR p.variant_id=(select official_id from verified_edition_sources where trading_id=?))
+              AND NOT EXISTS(SELECT FROM blocked_printings b WHERE b.id IN (v.id,target.id))
               AND segment=? AND provider IN ('OPTCG','CARDMARKET','TCGGRAPH')
               AND source_updated_at<=current_timestamp ORDER BY provider,price_kind
             """,(rs,n)->quote(rs),variant,variant,variant,segment);

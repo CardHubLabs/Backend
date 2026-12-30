@@ -67,7 +67,7 @@ public class CommerceMaintenanceWorker {
 
     @Scheduled(fixedDelayString = "${cardhub.worker.shipment-tracking-delay:60000}")
     public void trackShipments() {
-        forEachSafely("shipment-track", () -> trackingService.findDue(BATCH_SIZE), trackingService::poll);
+        forEachSafely("shipment-track", () -> trackingService.findDue(BATCH_SIZE), trackingService::pollOrFail);
     }
 
     @Scheduled(fixedDelayString = "${cardhub.worker.auto-confirm-delay:60000}")

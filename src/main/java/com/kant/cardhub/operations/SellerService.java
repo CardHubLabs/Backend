@@ -83,9 +83,11 @@ public class SellerService {
         if (Boolean.TRUE.equals(db.queryForObject("""
             select exists(select 1 from listings where seller_id=? and status in ('ACTIVE','RESERVED'))
                 or exists(select 1 from settlements where seller_id=? and (claimed_by is not null or status in ('SCHEDULED','RECOVERY_REQUIRED')))
+                or exists(select 1 from item_refunds x join orders o on o.id=x.order_id
+                    where o.seller_id=? and x.recovery_due>0 and x.recovered_at is null)
                 or exists(select 1 from orders where seller_id=? and status in
                     ('PAYMENT_PENDING','PAID','SHIPPED','DELIVERED','REFUND_REQUESTED'))
-            """,Boolean.class,userId,userId,userId))) {
+            """,Boolean.class,userId,userId,userId,userId))) {
             throw new BusinessException(ErrorCode.CONFLICT,"판매 중인 매물을 숨기고 진행 중인 거래를 마친 후 변경해 주세요.");
         }
     }

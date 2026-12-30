@@ -16,7 +16,7 @@ import java.util.UUID;
 public class OperationsSearch {
     private final JdbcTemplate db;
     public enum Kind { USER, ORDER, LISTING, PAYMENT, REFUND, SETTLEMENT, SUPPORT }
-    public record Item(UUID id, String status, String display, UUID orderId, Instant createdAt) {}
+    public record Item(UUID id, String status, String display, UUID orderId, Instant createdAt,String role,Boolean autoConfirmHeld) {}
 
     // Do not include contacts, payment keys, shipping addresses, or evidence in search results.
     @GetMapping
@@ -26,7 +26,7 @@ public class OperationsSearch {
             case USER -> "select id,status,nickname,null::uuid,created_at from users";
             case ORDER -> "select id,status,order_no,id,created_at from orders";
             case LISTING -> """
-                select l.id,l.status,concat(c.name,' ',c.name_ko,' ',c.card_number,' ',v.language),
+                select l.id,case when l.moderation_status='BLOCKED' then 'BLOCKED' else l.status end,concat(coalesce(v.source_name,c.name),' ',c.name_ko,' ',c.card_number,' ',v.language),
                     (select o.id from order_items i join orders o on o.id=i.order_id
                      where i.listing_id=l.id and o.status not in ('REFUNDED','CANCELLED') order by o.created_at desc limit 1),l.created_at
                 from listings l join card_variants v on v.id=l.card_variant_id join cards c on c.id=v.card_id
@@ -44,12 +44,13 @@ public class OperationsSearch {
                 from support_tickets t left join orders o on o.id=t.order_id
                 """;
         };
-        String query="select * from ("+source+"""
+        String query="select result.*,u.role,s.auto_confirm_held from ("+source+"""
                 ) result(id,status,display,order_id,created_at)
-                where (?='' or status=upper(?)) and cardhub_matches(?,concat(id,' ',display,' ',order_id))
-                order by created_at desc,id limit 50 offset ?
+                left join users u on ? and u.id=result.id left join shipments s on s.order_id=result.order_id
+                where (?='' or result.status=upper(?)) and cardhub_matches(?,concat(result.id,' ',result.display,' ',result.order_id))
+                order by result.created_at desc,result.id limit 50 offset ?
                 """;
         return ApiResponse.success(db.query(query,(r,i)->new Item(r.getObject(1,UUID.class),r.getString(2),
-                r.getString(3),r.getObject(4,UUID.class),r.getTimestamp(5).toInstant()),status,status,q,MarketAudit.offset(page)));
+                r.getString(3),r.getObject(4,UUID.class),r.getTimestamp(5).toInstant(),r.getString(6),r.getObject(7,Boolean.class)),kind.name().equals("USER"),status,status,q,MarketAudit.offset(page)));
     }
 }

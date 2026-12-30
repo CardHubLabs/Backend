@@ -57,6 +57,7 @@ public class CatalogSearch {
                 case when v.print_type='REVERSE_HOLO' or v.game_attributes ~* '"(stamp|stamps|foil|subtype)"[ ]*:'
                      or v.version ~* '1st|first.edition|shadowless' then 1 else 0 end as special_rank
             FROM matches b LEFT JOIN card_variants v ON v.card_id=b.id
+                AND NOT EXISTS(SELECT FROM blocked_printings b2 WHERE b2.id=v.id)
                 AND (:lang='' OR v.language=:lang) AND (:kind='' OR v.version_type=:kind)
             LEFT JOIN (SELECT id,min(price) AS price FROM offers GROUP BY id) a ON a.id=v.id
             WHERE (v.id IS NOT NULL OR (:kind='' AND (:lang='' OR starts_with(b.code,:prefix))))

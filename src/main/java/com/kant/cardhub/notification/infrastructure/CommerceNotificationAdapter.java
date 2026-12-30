@@ -26,18 +26,25 @@ public class CommerceNotificationAdapter implements CommerceEventPort {
                 event.recipientId(),
                 type,
                 title(type),
-                orderSummary(event)+" · "+message(type),
+                orderSummary(event)+" · "+message(type)+(type==NotificationType.AUTO_CONFIRM_NOTICE?deadline(event):""),
                 "ORDER",
                 event.orderId(),
                 event.dedupeKey()
         ));
     }
 
+    private String deadline(CommerceEvent event) {
+        return db.query("""
+            select to_char(greatest(delivered_at+interval '7 days',coalesce(auto_confirm_notice_sent_at,now())
+                +interval '1 day') at time zone 'Asia/Seoul','YYYY-MM-DD HH24:MI') from shipments where order_id=?
+            """,(r,n)->" 예정 시각 "+r.getString(1)+" (한국 시간)",event.orderId()).stream().findFirst().orElse("");
+    }
+
     private String orderSummary(CommerceEvent event) {
         return db.query("""
-            select left(min(i.listing_title),100),count(*),o.total_amount from orders o
+            select left(min(i.listing_title),100),count(*),o.total_amount,o.order_no from orders o
             join order_items i on i.order_id=o.id where o.id=? group by o.id
-            """,(r,n)->r.getString(1)+(r.getInt(2)>1?" 외 "+(r.getInt(2)-1)+"장":"")
+            """,(r,n)->r.getString(4)+" · "+r.getString(1)+(r.getInt(2)>1?" 외 "+(r.getInt(2)-1)+"장":"")
                 +String.format(java.util.Locale.KOREA," · %,d원",r.getLong(3)),event.orderId())
                 .stream().findFirst().orElse("주문 내역");
     }

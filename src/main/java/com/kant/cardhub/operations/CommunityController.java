@@ -109,10 +109,12 @@ public class CommunityController {
 
     @GetMapping("/admin/shipments/duplicates")
     public ApiResponse<List<Map<String,Object>>> duplicates(@RequestParam(defaultValue="0") int page) {
-        return ApiResponse.success(db.queryForList("""
-            select carrier_code,tracking_number,array_agg(order_id order by created_at) as orders,
+        var rows=db.queryForList("""
+            select carrier_code,tracking_number,string_agg(order_id::text,',' order by created_at) as orders,
                 count(distinct seller_id) seller_count from shipments group by carrier_code,tracking_number
             having count(*)>1 order by max(created_at) desc limit 50 offset ?
-            """,MarketAudit.offset(page)));
+            """,MarketAudit.offset(page));
+        for(var row:rows) row.put("orders",List.of(row.get("orders").toString().split(",")));
+        return ApiResponse.success(rows);
     }
 }

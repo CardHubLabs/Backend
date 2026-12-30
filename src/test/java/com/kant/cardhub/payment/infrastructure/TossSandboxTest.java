@@ -21,13 +21,27 @@ class TossSandboxTest {
         var gateway=new TossPaymentGateway(RestClient.builder(),new TossPaymentProperties(
                 "toss","https://api.tosspayments.com",secret,Duration.ofSeconds(5),Duration.ofSeconds(30)),Clock.systemUTC());
         var charge=new PaymentGateway.ConfirmRequest(key,order,amount,UUID.randomUUID().toString());
+        boolean partial=Boolean.parseBoolean(System.getenv("TOSS_TEST_PARTIAL_REFUND"));
+        if(partial) {
+            assertThat(amount).isGreaterThan(1);
+            assertThat(gateway.supportsItemRefund(key,order,amount)).isTrue();
+        }
         var result=gateway.confirm(charge);
         assertThat(result.status()).isEqualTo(PaymentGateway.ResultStatus.APPROVED);
         var snapshot=gateway.lookup(key);
         assertThat(snapshot.status()).isEqualTo(PaymentGateway.ResultStatus.APPROVED);
         assertThat(key.equals(snapshot.paymentKey()) && order.equals(snapshot.orderId()) && Long.valueOf(amount).equals(snapshot.totalAmount())).isTrue();
-        var cancel=new PaymentGateway.CancelRequest(key,order,amount,"통합 테스트",UUID.randomUUID().toString());
-        assertThat(gateway.cancel(cancel).status()).isEqualTo(PaymentGateway.ResultStatus.APPROVED);
+        if(partial) {
+            var first=new PaymentGateway.ItemCancel(key,order,amount,amount/2,amount-amount/2,UUID.randomUUID().toString());
+            var receipt=gateway.cancelItems(first);
+            assertThat(receipt).isNotNull();
+            assertThat(gateway.cancelItems(first)).isEqualTo(receipt);
+            assertThat(gateway.cancelItems(new PaymentGateway.ItemCancel(key,order,amount,first.remaining(),0,
+                    UUID.randomUUID().toString()))).isNotNull();
+        } else {
+            var cancel=new PaymentGateway.CancelRequest(key,order,amount,"통합 테스트",UUID.randomUUID().toString());
+            assertThat(gateway.cancel(cancel).status()).isEqualTo(PaymentGateway.ResultStatus.APPROVED);
+        }
         assertThat(gateway.lookup(key).providerStatus()).isEqualTo("CANCELED");
     }
 

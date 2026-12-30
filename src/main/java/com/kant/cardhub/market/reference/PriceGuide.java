@@ -52,7 +52,8 @@ public class PriceGuide {
     @Transactional(readOnly=true)
     public Guide get(UUID variant) {
         State state=db.queryForObject("""
-                SELECT target_card.detail_status='REVIEW' OR source_card.detail_status='REVIEW' AS blocked, CASE
+                SELECT target_card.detail_status='REVIEW' OR source_card.detail_status='REVIEW'
+                    OR EXISTS(SELECT FROM blocked_printings b WHERE b.id IN (v.id,target.id)) AS blocked, CASE
                     WHEN t.last_error IS NOT NULL OR (m.source='OPTCG' AND op.status='FAILED') THEN 'FAILED'
                     WHEN t.requested OR (m.source='OPTCG' AND op.status='RUNNING') THEN 'PENDING'
                     WHEN m.source IS NOT NULL AND checks.checked_at IS NOT NULL THEN 'CHECKED'

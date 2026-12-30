@@ -109,6 +109,23 @@ public class ItemRefundController {
         return ApiResponse.success(history);
     }
 
+    @GetMapping("/admin/returns/{ticket}")
+    @Transactional(readOnly=true)
+    public ApiResponse<Map<String,Object>> detail(@PathVariable UUID ticket) {
+        var row=db.queryForList("""
+            select x.ticket_id,x.order_id,x.goods,x.shipping,x.amount,x.remaining,x.return_payer,x.state,x.requested_at,
+               x.received_at,x.refund_due_at,x.completed_at,x.recovery_due,x.recovered_at,t.category,r.status as return_status,
+               b.withdraw_until,b.policy_version from item_refunds x join order_returns r using(ticket_id)
+               join support_tickets t on t.id=x.ticket_id join business_orders b on b.order_id=x.order_id
+            where x.ticket_id=?
+            """,ticket).stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        row.put("items",db.queryForList("""
+            select l.item_id,l.unit_price,i.listing_title from refund_lines l join order_items i on i.id=l.item_id
+            where l.ticket_id=? order by l.item_id
+            """,ticket));
+        return ApiResponse.success(row);
+    }
+
     @PostMapping("/admin/returns/{ticket}/refund")
     public ApiResponse<Result> refund(@CurrentUserId UUID actor,@PathVariable UUID ticket,
                                        @Valid @RequestBody OperationsController.Reason proof) {

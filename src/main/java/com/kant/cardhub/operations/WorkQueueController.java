@@ -17,7 +17,7 @@ public class WorkQueueController {
     private final JdbcTemplate db;
     private final MarketAudit audit;
 
-    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT, ITEM_REFUND, RECOVERY, CERT_WARNING }
+    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT, ITEM_REFUND, RECOVERY, VARIANT_REVIEW, CERT_WARNING }
     public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page,List<Worker> workers) {}
     public record Worker(String name,java.time.Instant lastRanAt,int failed,int processed,int expectedEverySeconds,boolean stale) {}
 
@@ -48,6 +48,7 @@ public class WorkQueueController {
         union all select 'RECOVERY',ticket_id,order_id,completed_at from item_refunds where recovery_due>0 and recovered_at is null
         union all select 'CERT_WARNING',listing_id,null,checked_at from psa_warnings
         union all select 'FREIGHT',id,null,created_at from listings where shipping_fee>50000 and status<>'DELETED'
+        union all select 'VARIANT_REVIEW',variant_id,null,created_at from printing_reviews where state='OPEN'
         union all select 'PRINTING',id,null,updated_at from cards where detail_status='REVIEW'
         """;
 

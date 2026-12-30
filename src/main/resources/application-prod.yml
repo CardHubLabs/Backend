@@ -13,6 +13,9 @@ cardhub:
     pg-approved: "${CARDHUB_PG_APPROVED:false}"
     manual-settlement-approved: "${CARDHUB_MANUAL_SETTLEMENT_APPROVED:false}"
     offers-verified: "${CARDHUB_OFFERS_VERIFIED:false}"
+    business-verified: "${CARDHUB_BUSINESS_POLICY_VERIFIED:false}"
+    partial-refund-verified: "${CARDHUB_PARTIAL_REFUND_VERIFIED:false}"
+    calendar-verified: "${CARDHUB_RETURN_CALENDAR_VERIFIED:false}"
   auth:
     jwt-secret: "${JWT_SECRET}"
     refresh-cookie-secure: true

@@ -54,6 +54,10 @@ public interface CardVariantRepository extends JpaRepository<CardVariant, UUID> 
         """,nativeQuery=true)
     List<EditionCandidate> candidates(UUID anchor,String language,String q);
 
+    @Query(value="""
+        select * from card_variants v where v.card_id=:cardId
+          and not exists(select 1 from blocked_printings b where b.id=v.id) order by language,version
+        """,nativeQuery=true)
     List<CardVariant> findAllByCardIdOrderByLanguageAscVersionAsc(UUID cardId);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from CardVariant v where v.id=:id")

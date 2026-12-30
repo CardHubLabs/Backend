@@ -39,11 +39,16 @@ public class OfferNotificationAdapter implements OfferEventPort {
 
     @Override
     public void onExpired(UUID recipientId, UUID offerId, String dedupeKey) {
+        var offer=offers.findById(offerId).orElseThrow();
+        String reason=dedupeKey.startsWith("offer-expired:sold:")?"다른 구매자가 먼저 결제했습니다.":
+                dedupeKey.startsWith("offer-expired:listing-block:")?"매물 판매가 중단됐습니다.":
+                offer.getAcceptedAt()!=null?"합의한 가격으로 주문할 기한이 지났습니다.":
+                "제안에 답할 기한이 지났습니다.";
         notificationService.send(new NotificationCommand(
                 recipientId,
                 NotificationType.OFFER_EXPIRED,
                 "가격 제안이 만료됐어요",
-                describe(offerId,recipientId,OfferStatus.EXPIRED),
+                describe(offerId,recipientId,OfferStatus.EXPIRED).replace(message(OfferStatus.EXPIRED),reason),
                 "OFFER",
                 offerId,
                 dedupeKey
