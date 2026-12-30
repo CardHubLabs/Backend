@@ -7,7 +7,7 @@ require_value() {
   if [[ -z "${!name:-}" ]]; then printf 'Missing %s\n' "$name" >&2; errors=1; fi
 }
 for key in DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET KMS_KEY_ID S3_BUCKET CLOUDFRONT_BASE_URL \
-  CORS_ALLOWED_ORIGINS OAUTH_SUCCESS_URL TOSS_SECRET_KEY SWEETTRACKER_API_KEY \
+  CORS_ALLOWED_ORIGINS OAUTH_SUCCESS_URL TOSS_SECRET_KEY TOSS_SECURITY_KEY SWEETTRACKER_API_KEY \
   GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET NAVER_CLIENT_ID NAVER_CLIENT_SECRET KAKAO_CLIENT_ID KAKAO_CLIENT_SECRET; do
   require_value "$key"
 done
@@ -17,6 +17,8 @@ for key in CARDHUB_PG_APPROVED CARDHUB_MANUAL_SETTLEMENT_APPROVED CARDHUB_OFFERS
 done
 profiles=",${SPRING_PROFILES_ACTIVE:-},"
 if [[ "$profiles" != *,prod,* || "$profiles" != *,oauth,* || "$profiles" == *,local,* || "$profiles" == *,test,* \
+   || "$profiles" == *,review,* || "${CARDHUB_REVIEW_CHECKOUT_ENABLED:-false}" != "false" \
+   || "${TOSS_SECRET_KEY:-}" != live_sk_* || ! "${TOSS_SECURITY_KEY:-}" =~ ^[[:xdigit:]]{64}$ \
    || "${PAYMENT_PROVIDER:-toss}" != "toss" \
    || "${CIPHER_PROVIDER:-kms}" != "kms" || "${STORAGE_PROVIDER:-s3}" != "s3" \
    || "${SHIPMENT_PROVIDER:-sweettracker}" != "sweettracker" ]]; then

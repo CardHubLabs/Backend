@@ -113,7 +113,7 @@ public class SellerService {
 
     public List<Map<String,Object>> pending(int page) {
         return db.queryForList("""
-            select p.user_id,p.verification_id,a.id as account_id,a.bank,a.last_four,p.requested_at
+            select p.user_id,p.verification_id,a.id as account_id,a.bank,a.last_four,p.requested_at,p.seller_type
             from seller_profiles p join payout_accounts a on a.seller_id=p.user_id and a.retired_at is null
             join users u on u.id=p.user_id and u.status='ACTIVE'
             where p.rejected_at is null and (p.verified_at is null or a.verified_at is null)

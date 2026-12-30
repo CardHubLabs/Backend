@@ -21,6 +21,8 @@ public interface PaymentGateway {
     record ItemReceipt(String transactionKey,Instant completedAt) {}
     // A missing or unverified receipt remains pending and must never affect balances.
     default ItemReceipt cancelItems(ItemCancel request) { return null; }
+    /** Recovery can only read an existing receipt. Never issue another cancellation. */
+    default ItemReceipt lookupItemRefund(ItemCancel request) { return null; }
 
     record ConfirmRequest(
             String paymentKey,

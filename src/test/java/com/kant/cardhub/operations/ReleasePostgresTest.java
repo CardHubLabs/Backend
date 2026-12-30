@@ -155,6 +155,7 @@ class ReleasePostgresTest {
     @Autowired RefundTransactionService refunds;
     @Autowired SettlementService settlements;
     @Autowired TransactionTemplate tx;
+    @Autowired MarketAudit marketAudit;
     @Autowired SupportService support;
     @Autowired com.kant.cardhub.user.application.UserService accounts;
     @Autowired com.kant.cardhub.notification.application.NotificationService notifications;
@@ -587,6 +588,39 @@ class ReleasePostgresTest {
         assertThatThrownBy(()->accounts.withdraw(seller)).isInstanceOf(BusinessException.class);
         itemRefunds.recover(admin,ticket,new ItemRefundController.Recovery("credit-"+ticket,12500));
         assertThat(itemRefunds.detail(ticket).data().get("recovered_at")).isNotNull();
+    }
+
+    @Test
+    void unconfirmedPartialRefundIsReconciledByLookupOnly() {
+        approveBusiness();
+        var order=orders.create(buyer,List.of(listing,anotherListing(seller)),"Seoul test address");
+        pay(order);
+        shipping.register(seller,order.getId(),"kr.cjlogistics","123"+System.nanoTime());
+        adminService.markShipmentDelivered(admin,order.getId(),null,"delivery-proof");
+        confirmation.confirm(buyer,order.getId());
+        var item=db.queryForObject("select id from order_items where listing_id=?",UUID.class,listing);
+        var ticket=itemRefunds.request(buyer,order.getId(),new ItemRefundController.Request(
+                List.of(item),SupportService.Category.DAMAGED,"damage",null)).data().ticketId();
+        cases.decide(admin,ticket,new CaseController.Decision(true,"반품 승인"));
+        cases.ship(buyer,ticket,new CaseController.Tracking("kr.cjlogistics","400000000015"));
+        cases.receive(seller,ticket);
+        PaymentGateway pg=org.mockito.Mockito.mock(PaymentGateway.class);
+        var service=new ItemRefundService(db,marketAudit,notifications,pg,tx);
+        var request=tx.execute(status->service.prepare(admin,ticket,"확인"));
+        db.update("update item_refunds set started_at=now()-interval '3 minutes' where ticket_id=?",ticket);
+        assertThat(service.reconcileOne()).isTrue();
+        assertThat(state("select state from item_refunds where ticket_id=?",ticket)).isEqualTo("UNKNOWN");
+        assertThat(service.reconcileOne()).isFalse();
+        service.notifyAdmins();
+        service.notifyAdmins();
+        assertThat(db.queryForObject("select count(*) from notifications where dedupe_key=?",Integer.class,
+                "refund-alert:"+ticket+":UNKNOWN:"+admin)).isEqualTo(1);
+        db.update("update item_refunds set next_lookup_at=now() where ticket_id=?",ticket);
+        org.mockito.Mockito.when(pg.lookupItemRefund(request)).thenReturn(new PaymentGateway.ItemReceipt("receipt-"+ticket,Instant.now()));
+        assertThat(service.reconcileOne()).isTrue();
+        assertThat(state("select state from item_refunds where ticket_id=?",ticket)).isEqualTo("APPROVED");
+        assertThat(service.reconcileOne()).isFalse();
+        org.mockito.Mockito.verify(pg,org.mockito.Mockito.never()).cancelItems(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

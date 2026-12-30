@@ -29,6 +29,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify review infrastructure without AWS credentials
+        run: |
+          for script in ops/review/*.sh; do bash -n "$script"; done
+          CHECK_COMPOSE=1 node --test ops/review/review.test.mjs
+          bash ops/review/smoke-edge.sh
+          pipx run cfn-lint -r ap-northeast-2 -t ops/review/seoul.yaml
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -1,6 +1,7 @@
 package com.kant.cardhub.storage.api;
 
 import com.kant.cardhub.storage.infrastructure.LocalObjectStorageAdapter;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -18,7 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.Duration;
 
 @RestController
-@Profile("!prod")
+@Profile("!prod & !review")
+@ConditionalOnProperty(name = "cardhub.storage.provider", havingValue = "local", matchIfMissing = true)
 public class LocalStorageController {
 
     private final LocalObjectStorageAdapter storage;

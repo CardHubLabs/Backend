@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 public class WorkQueueController {
     private final JdbcTemplate db;
     private final MarketAudit audit;
+    private final ReviewMode mode;
+    private final com.kant.cardhub.payment.infrastructure.TossPaymentProperties payments;
 
     public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT, ITEM_REFUND, RECOVERY, VARIANT_REVIEW, CERT_WARNING }
     public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page,List<Worker> workers) {}
@@ -40,8 +42,10 @@ public class WorkQueueController {
         union all select 'DELIVERY_EXCEPTION',s.id,s.order_id,s.updated_at from shipments s join orders o on o.id=s.order_id
             where s.status='EXCEPTION' and o.status='SHIPPED'
         union all select 'WATCH',order_id,order_id,created_at from trade_watch where reviewed_at is null
-        union all select 'PAYOUT',id,order_id,created_at from settlements s where status='SCHEDULED' and claimed_by is null
-              and not exists(select 1 from business_orders b where b.order_id=s.order_id and (b.withdraw_until is null or b.withdraw_until>now()))
+        union all select 'PAYOUT',s.id,s.order_id,s.created_at from payout_readiness s join orders o on o.id=s.order_id
+            where ? and s.status='SCHEDULED' and s.claimed_by is null and s.account_matches
+              and (not ? or not s.sync_required) and (?::uuid is null or ? not in (o.buyer_id,o.seller_id))
+              and not exists(select 1 from payout_allocations a where a.settlement_id=s.id and a.active)
         union all select 'REVIEW_REPORT',review_id,null,min(created_at) from review_reports where resolved_at is null group by review_id
         union all select 'ITEM_REFUND',x.ticket_id,x.order_id,x.received_at from item_refunds x
             join order_returns r using(ticket_id) where r.status='RECEIVED' and x.state in ('REQUESTED','UNKNOWN','PROCESSING')
@@ -52,15 +56,18 @@ public class WorkQueueController {
         union all select 'PRINTING',id,null,updated_at from cards where detail_status='REVIEW'
         """;
 
+    ApiResponse<Queue> queue(WorkKind kind,int page) { return queue(null,kind,page); }
+
     @GetMapping("/work-queue")
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
-    public ApiResponse<Queue> queue(@RequestParam(required=false) WorkKind kind,@RequestParam(defaultValue="0") int page) {
+    public ApiResponse<Queue> queue(@CurrentUserId UUID actor,@RequestParam(required=false) WorkKind kind,@RequestParam(defaultValue="0") int page) {
         Map<String,Long> counts=new LinkedHashMap<>();
         for (var key:WorkKind.values()) counts.put(key.name(),0L);
         db.query("select kind,count(*) from ("+WORK+") w group by kind",rs->{
             counts.put(rs.getString(1),rs.getLong(2));
-        });
+        },mode.allowTransfers(),"toss".equals(payments.provider()),actor,actor);
         var rows=db.queryForList("select w.*,case when w.kind='WATCH' then t.reasons end as reasons from ("+WORK+") w left join trade_watch t on w.order_id=t.order_id where (?::text is null or kind=?) order by since,kind,id limit 50 offset ?",
+                mode.allowTransfers(),"toss".equals(payments.provider()),actor,actor,
                 kind==null?null:kind.name(),kind==null?null:kind.name(),MarketAudit.offset(page));
         return ApiResponse.success(new Queue(counts,rows,page,db.query("""
                 select *,last_ran_at is null or last_ran_at<now()-interval '1 second'*3*expected_seconds stale

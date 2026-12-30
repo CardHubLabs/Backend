@@ -21,6 +21,7 @@ import java.util.*;
 public class SettlementService {
     private final JdbcTemplate db;
     private final SellerService sellers;
+    private final ReviewMode mode;
     private final MarketAudit audit;
     private final NotificationService notifications;
     private final com.kant.cardhub.payment.infrastructure.TossPaymentProperties payments;
@@ -89,6 +90,8 @@ public class SettlementService {
     }
 
     void change(UUID actor,UUID id,Action action,Receipt receipt,String reason,UUID batch) {
+        if (!mode.allowTransfers() && (action == Action.CLAIM || action == Action.PAY || action == Action.RECORD_TRANSFER || action == Action.RECOVER))
+            throw new BusinessException(ErrorCode.CONFLICT,"이 환경에서는 수동 지급이 차단되어 있습니다.");
         var orders = db.queryForList("select order_id from settlements where id=?",UUID.class,id);
         if (orders.isEmpty()) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         UUID orderId = orders.getFirst();
@@ -104,33 +107,11 @@ public class SettlementService {
             if (paid && s.state().equals("PAID") && receipt.reference().equals(s.receipt())) return;
         }
         if (action == Action.CLAIM || action == Action.RELEASE || action == Action.PAY) {
-            audit.requireClear(orderId);
-            if (Boolean.TRUE.equals(db.queryForObject("""
-                select exists(select 1 from order_risk_reviews where order_id=? and resolved_at is null)
-                    or exists(select 1 from order_items i join listings l on i.listing_id=l.id
-                              where i.order_id=? and l.moderation_status='BLOCKED')
-                """,Boolean.class,orderId,orderId))) throw conflict();
-            if ("toss".equals(payments.provider())) requireSynced(orderId);
-            if (Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from provider_differences where order_id=?)",
-                    Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"PG 거래 내역과 일치하지 않아 정산할 수 없습니다.");
-            if (!"CONFIRMED".equals(status)) throw conflict();
-            if(Boolean.TRUE.equals(db.queryForObject("""
-                select exists(select 1 from business_orders b join orders o on b.order_id=o.id
-                    join seller_profiles p on p.user_id=o.seller_id where b.order_id=?
-                    and (b.withdraw_until is null or b.withdraw_until>now() or p.seller_type<>'SOLE_TRADER'
-                         or p.verified_at is null))
-                """,Boolean.class,orderId))) throw new BusinessException(ErrorCode.CONFLICT,"사업자 심사와 청약철회 기간을 확인해 주세요.");
-            if(!sellers.profile(s.seller()).ready()) {
-                boolean verified=Boolean.TRUE.equals(db.queryForObject("""
-                    select exists(select 1 from settlements s join users u on u.id=s.seller_id
-                     join seller_profiles p on p.user_id=u.id join payout_accounts a on a.seller_id=u.id
-                     join order_risk_reviews r on r.order_id=s.order_id
-                     where s.id=? and u.status='SUSPENDED' and p.verified_at is not null and a.verified_at is not null
-                     and a.retired_at is null and r.resolved_at is not null and r.reviewed_by is not null
-                     and (? or (s.release_verification_id=p.verification_id and s.account_id=a.id)))
-                    """,Boolean.class,id,action==Action.RELEASE));
-                if(!verified) throw conflict();
-            }
+            if (!Boolean.TRUE.equals(db.queryForObject("""
+                    select exists(select 1 from payout_readiness
+                      where id=? and (? or account_matches) and (not ? or not sync_required))
+                    """,Boolean.class,id,action==Action.RELEASE,"toss".equals(payments.provider()))))
+                throw new BusinessException(ErrorCode.CONFLICT,"보류, 계좌, 철회 기간 및 결제 대사 결과를 확인해 주세요.");
         }
         String ref = receipt == null ? null : receipt.reference();
         switch (action) {

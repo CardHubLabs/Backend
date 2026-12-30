@@ -22,7 +22,8 @@ public class StubShipmentTrackingAdapter implements ShipmentTrackingPort, Shippi
 
     @Override
     public TrackingResult track(String carrierCode, String trackingNumber) {
-        ShipmentStatus status = trackingNumber.startsWith("delivered_")
+        // The browser strips punctuation from waybills. Reserve a numeric test range in this stub only.
+        ShipmentStatus status = trackingNumber.startsWith("delivered_") || trackingNumber.matches("990000[0-9]{6}")
                 ? ShipmentStatus.DELIVERED
                 : ShipmentStatus.IN_TRANSIT;
         return new TrackingResult(

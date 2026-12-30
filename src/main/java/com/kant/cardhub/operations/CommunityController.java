@@ -25,11 +25,15 @@ public class CommunityController {
     private String waiverEnd;
     @org.springframework.beans.factory.annotation.Value("${cardhub.seller-review-days:0}")
     private int estimatedDays;
-    public record SellingPolicy(int feeBps,boolean feeWaived,String feeWaivedUntil,Integer reviewBusinessDays) {}
+    private final CheckoutPolicy checkout;
+    private final ReviewMode mode;
+
+    public record SellingPolicy(int feeBps,boolean feeWaived,String feeWaivedUntil,Integer reviewBusinessDays,
+                                boolean checkoutEnabled,boolean testMode) {}
     @GetMapping("/selling-policy")
     public ApiResponse<SellingPolicy> policy() {
         return ApiResponse.success(new SellingPolicy(orders.feesWaived()?0:500,orders.feesWaived(),
-                waiverEnd.isBlank()?null:waiverEnd,estimatedDays<=0?null:estimatedDays));
+                waiverEnd.isBlank()?null:waiverEnd,estimatedDays<=0?null:estimatedDays,!checkout.blocked(),mode.active()));
     }
 
     public record Settings(boolean offersEnabled,@Min(500) long minOfferPrice,@Min(0) long version) {}

@@ -14,6 +14,11 @@ public class CheckoutPolicy {
         this(checkout,pg,manual,offers,true,true,true);
     }
 
+    public CheckoutPolicy(boolean checkout,boolean pg,boolean manual,boolean offers,
+                          boolean business,boolean partial,boolean calendar) {
+        this.open = checkout && pg && manual && offers && business && partial && calendar;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired
     public CheckoutPolicy(
             @Value("${cardhub.release.checkout:true}") boolean checkout,
@@ -22,8 +27,9 @@ public class CheckoutPolicy {
             @Value("${cardhub.release.offers-verified:true}") boolean offersVerified,
             @Value("${cardhub.release.business-verified:true}") boolean business,
             @Value("${cardhub.release.partial-refund-verified:true}") boolean partial,
-            @Value("${cardhub.release.calendar-verified:true}") boolean calendar) {
-        this.open = checkout && pgApproved && manualApproved && offersVerified && business && partial && calendar;
+            @Value("${cardhub.release.calendar-verified:true}") boolean calendar, ReviewMode mode) {
+        this.open = mode.active() ? mode.sandboxCheckout()
+                : checkout && pgApproved && manualApproved && offersVerified && business && partial && calendar;
     }
 
     public boolean blocked() { return !open; }

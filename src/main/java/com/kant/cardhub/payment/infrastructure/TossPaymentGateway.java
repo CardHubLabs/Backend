@@ -278,6 +278,12 @@ public class TossPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public ItemReceipt lookupItemRefund(ItemCancel request) {
+        var current = restClient.get().uri("/v1/payments/{paymentKey}",request.key()).retrieve().body(Balance.class);
+        return receipt(current, request, "Foil return " + request.ticket());
+    }
+
+    @Override
     public ItemReceipt cancelItems(ItemCancel request) {
         try {
             var before=restClient.get().uri("/v1/payments/{paymentKey}",request.key()).retrieve().body(Balance.class);

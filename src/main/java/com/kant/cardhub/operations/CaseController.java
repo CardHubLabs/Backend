@@ -138,7 +138,10 @@ public class CaseController {
                     case when owner_id=? then 'REQUESTER' when owner_id=? then 'SELLER' else 'ADMIN' end as owner_role
                 from support_evidence where ticket_id=? order by created_at,id
                 """,t.owner(),t.seller(),id),
-            db.queryForList("select * from order_returns where ticket_id=?",id)));
+            db.queryForList("""
+                select r.*, exists(select 1 from item_refunds x where x.ticket_id=r.ticket_id) as item_refund
+                from order_returns r where r.ticket_id=?
+                """,id)));
     }
 
     @PostMapping("/support/{id}/messages")

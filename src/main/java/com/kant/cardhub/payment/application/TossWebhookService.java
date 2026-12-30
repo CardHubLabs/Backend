@@ -51,7 +51,7 @@ public class TossWebhookService {
             return false;
         }
         String providerStatus = stringValue(safeData.get("status"));
-        if (!PAYMENT_STATUSES.contains(providerStatus)) {
+        if (providerStatus == null || !PAYMENT_STATUSES.contains(providerStatus)) {
             return false;
         }
         var payment = paymentRepository.findByPaymentKey(paymentKey);
@@ -60,7 +60,8 @@ public class TossWebhookService {
         }
         String payloadHash = sha256(normalizedType + '|' + safeData);
         String eventKey = sha256(normalizedType + '|' + payment.orElseThrow().getId() + '|'
-                + providerStatus);
+                + providerStatus + ("PARTIAL_CANCELED".equals(providerStatus)
+                    ? "|" + safeData.getOrDefault("lastTransactionKey", payloadHash) : ""));
         int inserted = jdbcTemplate.update("""
                 insert into payment_webhook_events(
                     id, provider, event_key, event_type, payment_id,
