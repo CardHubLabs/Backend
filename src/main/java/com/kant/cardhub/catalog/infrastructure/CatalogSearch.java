@@ -17,7 +17,7 @@ public class CatalogSearch {
     private final ReferencePriceStore prices;
     public CatalogSearch(NamedParameterJdbcTemplate db,ReferencePriceStore prices) { this.db=db; this.prices=prices; }
 
-    public record Row(UUID card, UUID printing, Long price, long count,ReferencePriceStore.Quote quote,String colors,Integer cost,String cardType) {}
+    public record Row(UUID card, UUID printing, Long price, long count,ReferencePriceStore.Quote quote,String colors,Integer cost,String cardType,long views7d,long views30d,long watches30d) {}
     public record Result(List<Row> rows, long total) {}
 
     private static final String SEARCH = """
@@ -52,7 +52,7 @@ public class CatalogSearch {
             SELECT b.*,v.id AS printing,a.price,v.image_url AS artwork,v.version,v.source_name as printing_name,
                 v.op_colors,v.op_cost,v.op_type,
                 case when :q<>'' and lower(v.source_name)=lower(:q) then 0
-                     when :q<>'' and lower(v.source_name) like '%'||lower(b.alias)||'%' then 1 else 2 end printing_rank,
+                     when :q<>'' and strpos(lower(v.source_name),lower(b.alias))>0 then 1 else 2 end printing_rank,
                 case when v.version_type='NORMAL' then 0 else 1 end as edition_rank,
                 case when v.print_type='REVERSE_HOLO' or v.game_attributes ~* '"(stamp|stamps|foil|subtype)"[ ]*:'
                      or v.version ~* '1st|first.edition|shadowless' then 1 else 0 end as special_rank
@@ -67,17 +67,18 @@ public class CatalogSearch {
               AND (NOT :listed OR a.price IS NOT NULL)
         ), chosen AS (
             SELECT DISTINCT ON (id) * FROM choices
-            ORDER BY id, printing_rank, CASE WHEN :byPrice THEN price END ASC NULLS LAST,
+            ORDER BY id, CASE WHEN :byPrice THEN price END ASC NULLS LAST, printing_rank,
                 edition_rank,special_rank,(artwork=image_url) DESC NULLS LAST, artwork IS NULL,version,printing
         )
         """;
 
     private static final String ORDER = """
-        SELECT page.*,q.* FROM (
+        SELECT page.*,q.* FROM (SELECT slice.*,row_number() over () AS original_row FROM (
         SELECT c.id,c.printing,c.price,c.op_colors,c.op_cost,c.op_type,count(*) OVER () AS total,
-               row_number() over () as original_row
-        FROM chosen c LEFT JOIN raw_reference_quotes q ON :sort='reference-desc' AND q.target_id=c.printing
-        ORDER BY CASE WHEN :sort='reference-desc' AND NOT q.stale THEN q.krw END DESC NULLS LAST,
+               i.views7d,i.views30d,i.watches30d
+        FROM chosen c LEFT JOIN card_interest i ON i.card_id=c.id LEFT JOIN raw_reference_quotes q ON :sort='reference-desc' AND q.target_id=c.printing
+        ORDER BY CASE WHEN :sort='popular' THEN coalesce(i.views30d,0) END DESC,
+                 CASE WHEN :sort='reference-desc' AND NOT q.stale THEN q.krw END DESC NULLS LAST,
                  CASE WHEN :sort='price-asc' THEN price END ASC NULLS LAST,
                  CASE WHEN :sort='price-desc' THEN price END DESC NULLS LAST,
                  CASE WHEN :sort='set-order' THEN set_name END,
@@ -86,8 +87,8 @@ public class CatalogSearch {
                  CASE WHEN :sort='set-order' THEN card_number END,
                  relevance, CASE WHEN :sort='name' THEN coalesce(name_ko,name) END, name, artwork IS NULL,
                  cast(substring(card_number from '[0-9]+') as numeric),card_number,id
-        LIMIT :size OFFSET :offset
-        ) page LEFT JOIN LATERAL (SELECT * FROM raw_reference_quotes WHERE target_id=page.printing OFFSET 0) q ON true
+        LIMIT :size OFFSET :offset) slice
+        ) page LEFT JOIN LATERAL (SELECT * FROM raw_reference_quotes WHERE target_id=page.printing OFFSET 0) q ON true ORDER BY page.original_row
         """;
 
     public Result find(List<UUID> sets, GameCode game,String query,String rarity,CardLanguage language,String prefix,
@@ -95,7 +96,7 @@ public class CatalogSearch {
                        String color,Integer cost,String cardType) {
         if (page<0 || size<1 || size>100 || minimum!=null && maximum!=null && minimum>maximum)
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,"검색 범위를 확인해 주세요.");
-        if (sort!=null && !List.of("","name","set-order","price-asc","price-desc","reference-desc").contains(sort))
+        if (sort!=null && !List.of("","name","set-order","popular","price-asc","price-desc","reference-desc").contains(sort))
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,"지원하지 않는 카드 정렬입니다.");
         Map<String,Object> args=new HashMap<>();
         args.put("allSets",sets.isEmpty());
@@ -122,7 +123,8 @@ public class CatalogSearch {
         args.put("size",size);
         List<Row> rows=db.query(SEARCH+ORDER,args,(rs,i) -> new Row(rs.getObject("id",UUID.class),
                 rs.getObject("printing",UUID.class), rs.getObject("price",Long.class),rs.getLong("total"),
-                rs.getObject("target_id")==null?null:prices.quote(rs),rs.getString("op_colors"),rs.getObject("op_cost",Integer.class),rs.getString("op_type")));
+                rs.getObject("target_id")==null?null:prices.quote(rs),rs.getString("op_colors"),rs.getObject("op_cost",Integer.class),rs.getString("op_type"),
+                rs.getLong("views7d"),rs.getLong("views30d"),rs.getLong("watches30d")));
         long total=rows.isEmpty() ? (page==0 ? 0L : db.queryForObject(SEARCH+"SELECT count(*) FROM chosen",args,Long.class))
                 : rows.getFirst().count();
         return new Result(rows,total);

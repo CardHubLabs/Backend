@@ -47,6 +47,83 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReleasePostgresTest {
     @Autowired JdbcTemplate db;
     @Autowired VerifiedPrices verified;
+    @Autowired BidController bids;
+    @Autowired DiscoveryController discovery;
+    @Autowired com.kant.cardhub.notification.application.ListingEngagementService engagement;
+
+    @Test
+    void bidsUseExactVariantAndMinimumRawConditionWithoutReserving() {
+        UUID variant=UUID.fromString("40000000-0000-0000-0000-000000000001");
+        UUID card=db.queryForObject("select card_id from card_variants where id=?",UUID.class,variant);
+        var raw=com.kant.cardhub.listing.domain.CardCondition.NEAR_MINT;
+        var bid=bids.create(buyer,new BidController.Request(variant,raw,null,null,null,10000)).data();
+        assertThat(bids.top(card,variant,raw,null,null,null).data().price()).isEqualTo(10000);
+        assertThat(bids.top(card,variant,null,"PSA","10",null).data()).isNull();
+        assertThatThrownBy(()->bids.cancel(seller,bid.id())).isInstanceOf(BusinessException.class);
+        db.update("update listings set card_condition='LIGHT_PLAYED' where id=?",listing);
+        engagement.onPublished(listing,variant,seller,10000);
+        String key="bid:"+listing+":"+buyer;
+        String count="select count(*) from notifications where dedupe_key=?";
+        assertThat(db.queryForObject(count,Integer.class,key)).isZero();
+        db.update("update listings set card_condition='MINT' where id=?",listing);
+        engagement.onPublished(listing,variant,seller,10000);
+        engagement.onPublished(listing,variant,seller,10000);
+        assertThat(db.queryForObject(count,Integer.class,key)).isEqualTo(1);
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("ACTIVE");
+        bids.cancel(buyer,bid.id());
+        assertThat(bids.mine(buyer,0).data().getFirst().status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void anonymousActivityRejectsContactsAndCountsUniqueViewers() throws Exception {
+        var device=UUID.randomUUID();
+        var body="""
+                {"deviceId":"%s","events":[{"type":"LISTING_VIEW","listingId":"%s"},
+                 {"type":"SEARCH","query":"%s010-0000-0000","resultCount":0},
+                 {"type":"SEARCH","query":"%s@example.org"},{"type":"SELL_BLOCKED","fields":"price,private"},
+                 {"type":"SEARCH","query":"피카츄","resultCount":2}]}
+                """.formatted(device,listing,"a".repeat(41),"b".repeat(40));
+        for(int i=0;i<2;i++) {
+            var post=new org.springframework.mock.web.MockHttpServletRequest();
+            post.setContent(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            discovery.collect(post);
+        }
+        assertThat(db.queryForObject("select count(*) from discovery_events where device=sha256(uuid_send(?))",Integer.class,device)).isEqualTo(3);
+        assertThat(discovery.stats(seller,listing).data().viewers7d()).isEqualTo(1);
+        assertThatThrownBy(()->discovery.stats(buyer,listing)).isInstanceOf(BusinessException.class);
+        assertThat(discovery.funnel().data()).containsKeys("payments","blocked");
+    }
+    @Autowired CertificateController certificates;
+
+    @Test
+    void psaChecksDoNotHideListingsOrConfuseAnOutageWithMismatch() throws Exception {
+        String cert=Long.toString(100000000L+Math.abs(System.nanoTime()%900000000L));
+        db.update("""
+            update listings set card_condition=null,grading_company='PSA',grading_grade='10',grading_cert_number=? where id=?
+            """,cert,listing);
+        var enabled=new CertificateService(db,"test");
+        assertThat(enabled.lookup(listing,"PSA",cert).status()).isEqualTo("PENDING");
+        var disabled=new CertificateService(db,"");
+        assertThat(disabled.lookup(listing,"PSA",cert).status()).isEqualTo("UNAVAILABLE");
+        assertThat(disabled.lookup(listing,"PSA",cert).lookupUrl()).contains(cert);
+        assertThat(CertificateWorker.parse(cert,json.readTree("{}")).status()).isEqualTo("UNAVAILABLE");
+        var response=json.readTree("""
+            {"PSACert":{"CertNumber":"%s","CardGrade":"GEM MT 10","ItemStatus":"Deactivated"}}
+            """.formatted(cert));
+        assertThat(CertificateWorker.parse(cert,response).status()).isEqualTo("DEACTIVATED");
+        db.update("update psa_records set state='FOUND',grade='MINT 9',checked_at=now() where cert=?",cert);
+        var observed=enabled.lookup(null,"PSA",cert);
+        assertThat(observed.status()).isEqualTo("MISMATCH");
+        assertThat(observed.mismatch()).contains("grade");
+        var proof=new OperationsController.Reason("확인");
+        assertThatThrownBy(()->certificates.review(seller,listing,proof)).isInstanceOf(BusinessException.class);
+        certificates.review(admin,listing,proof);
+        assertThat(state("select count(*) from psa_warnings where listing_id=?",listing)).isEqualTo("0");
+        db.update("update psa_records set state='DEACTIVATED' where cert=?",cert);
+        assertThat(state("select count(*) from psa_warnings where listing_id=?",listing)).isEqualTo("1");
+        assertThat(state("select status from listings where id=?",listing)).isEqualTo("ACTIVE");
+    }
+
     @Autowired ShopController shop;
     @Autowired OperationsSearch search;
     @Autowired com.kant.cardhub.catalog.application.CatalogService catalog;
@@ -406,6 +483,25 @@ class ReleasePostgresTest {
     @Autowired BusinessSellerController business;
     @Autowired CommunityController community;
     @Autowired com.kant.cardhub.review.api.ReviewController reviews;
+
+    @Test
+    void regradingRetainsCostAndLeavesTradingEvidenceAlone() {
+        var order=draft(null);
+        confirm(order);
+        var initial=collection.portfolio(buyer,null);
+        var item=initial.holdings().getFirst().itemIds().getFirst();
+        var change=new CollectionController.Correction(UUID.randomUUID(),item,"REGRADE","PSA","10","GEM MT");
+        assertThatThrownBy(()->collection.correct(seller,change)).isInstanceOf(SecurityException.class);
+        collection.correct(buyer,change);
+        collection.correct(buyer,change);
+        var graded=collection.portfolio(buyer,null);
+        assertThat(graded.cost()).isEqualTo(initial.cost());
+        assertThat(graded.holdings().getFirst().segment().grade()).isEqualTo("10");
+        assertThat(state("select card_condition_snapshot from order_items where id=?",item)).isEqualTo("NEAR_MINT");
+        collection.correct(buyer,new CollectionController.Correction(UUID.randomUUID(),item,"REMOVE",null,null,null));
+        assertThat(collection.portfolio(buyer,null).quantity()).isZero();
+        assertThat(state("select count(*) from public_trades where order_id=?",order.getId())).isEqualTo("1");
+    }
 
     @Test
     void soleTraderBundleReturnsOnlyTheSelectedItem() {

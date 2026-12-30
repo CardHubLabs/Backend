@@ -81,9 +81,10 @@ public class SecurityConfiguration {
                                 "/swagger-ui/**",
                                 "/swagger-ui.html"
                         ).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/catalog/cards/*/prepare").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/events", "/api/v1/catalog/cards/*/prepare").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/listings/*/stats").authenticated()
                         .requestMatchers(HttpMethod.GET,
-                                "/api/v1/catalog/**",
+                                "/api/v1/catalog/**", "/api/v1/cards/*/bids/top", "/api/v1/certs/*/*", "/api/v1/search/popular",
                                 "/api/v1/listings/**",
                                 "/api/v1/market/**",
                                 "/api/v1/selling-policy", "/api/v1/sellers/*/business", "/api/v1/sellers", "/api/v1/sellers/*/reviews", "/api/v1/sellers/*", "/api/v1/sellers/*/listings",

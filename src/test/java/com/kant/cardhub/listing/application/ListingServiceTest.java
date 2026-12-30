@@ -56,7 +56,8 @@ class ListingServiceTest {
                 listingRepository, imageRepository, catalogService, uploadService, objectStorage,
                 Clock.fixed(NOW, ZoneOffset.UTC), List.of(eventPort), activeUserLock,
                 org.mockito.Mockito.mock(com.kant.cardhub.operations.SellerService.class),
-                org.mockito.Mockito.mock(com.kant.cardhub.offer.application.OfferService.class)
+                org.mockito.Mockito.mock(com.kant.cardhub.offer.application.OfferService.class),
+                org.mockito.Mockito.mock(com.kant.cardhub.operations.CertificateService.class)
         );
     }
 

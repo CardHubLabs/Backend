@@ -42,7 +42,8 @@ public final class CatalogView {
             String setNameKo,
             List<EditionAsk> activeAsks,
             UUID editionVariantId, VersionType editionVersionType, PrintType printType, String sourceName, String category, String energyType,
-            com.kant.cardhub.market.reference.ReferencePriceStore.Quote referencePrice, List<OtherAsk> otherAsks, List<String> colors, Integer cost, String cardType
+            com.kant.cardhub.market.reference.ReferencePriceStore.Quote referencePrice, List<OtherAsk> otherAsks, List<String> colors, Integer cost, String cardType,
+            long views7d, long views30d, long watches30d
     ) {}
     public record Variant(
             UUID id,

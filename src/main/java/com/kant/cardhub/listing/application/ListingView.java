@@ -75,7 +75,8 @@ public final class ListingView {
             CatalogView.VariantCard card,
             String sellerNickname, Double sellerRating, Long sellerReviewCount, Long sellerConfirmedSales,
             long version, com.kant.cardhub.offer.application.OfferView.Detail myOffer,Long reviewerCount,
-            boolean offersEnabled,long minOfferPrice,boolean offerAgreed
+            boolean offersEnabled,long minOfferPrice,boolean offerAgreed,
+            com.kant.cardhub.operations.CertificateService.Verification verification
     ) {}
 
     public record Page<T>(List<T> items, int page, int size, long totalElements, int totalPages) {}

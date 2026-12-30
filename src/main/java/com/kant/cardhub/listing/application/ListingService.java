@@ -45,6 +45,7 @@ public class ListingService {
     private final ActiveUserLock activeUserLock;
     private final SellerService sellers;
     private final OfferService offers;
+    private final com.kant.cardhub.operations.CertificateService certificates;
     @Value("${CARDHUB_LISTING_PUBLICATION_ENABLED:true}")
     private boolean publicationEnabled = true;
 
@@ -58,7 +59,8 @@ public class ListingService {
             List<ListingEventPort> eventPorts,
             ActiveUserLock activeUserLock,
             SellerService sellers,
-            OfferService offers
+            OfferService offers,
+            com.kant.cardhub.operations.CertificateService certificates
     ) {
         this.listingRepository = listingRepository;
         this.imageRepository = imageRepository;
@@ -70,6 +72,7 @@ public class ListingService {
         this.activeUserLock = activeUserLock;
         this.sellers = sellers;
         this.offers = offers;
+        this.certificates = certificates;
     }
 
     public ListingView.Page<ListingView.Summary> search(
@@ -314,12 +317,13 @@ public class ListingService {
                 listing.getId(), listing.getSellerId(), listing.getCardVariantId(), listing.getCardCondition(),
                 listing.getDescription(), listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
                 listing.getModerationStatus(), listing.getEffectiveStatus(), listing.getBlockedAt(),
-                listing.getBlockedReason(),
+                null,
                 images.stream().map(this::toImage).toList(), listing.getCreatedAt(), listing.getUpdatedAt(), listing.getGrading(),
                 catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId()),
                 stats==null?null:stats.getNickname(), stats==null?null:stats.getRating(),
                 stats==null?null:stats.getReviewCount(), stats==null?null:stats.getSales(), listing.getVersion(),viewer==null?null:offers.activeForBuyer(listing.getId(),viewer),
-                stats==null?null:stats.getReviewerCount(),listing.isOffersEnabled(),listing.getMinOfferPrice(),offers.agreed(listing.getId())
+                stats==null?null:stats.getReviewerCount(),listing.isOffersEnabled(),listing.getMinOfferPrice(),offers.agreed(listing.getId()),
+                certificates.listing(listing.getId(),listing.getGrading())
         );
     }
 
@@ -330,7 +334,7 @@ public class ListingService {
                 listing.getId(), listing.getSellerId(), listing.getCardVariantId(), listing.getCardCondition(),
                 listing.getPrice(), listing.getShippingFee(), listing.getStatus(),
                 listing.getModerationStatus(), listing.getEffectiveStatus(), listing.getBlockedAt(),
-                listing.getBlockedReason(),
+                null,
                 primaryImage == null ? null : objectStorage.publicUrl(primaryImage.getThumbnailStorageKey()==null?primaryImage.getStorageKey():primaryImage.getThumbnailStorageKey()),
                 listing.getCreatedAt(), listing.getGrading(), card,
                 publicListing == null ? null : publicListing.getSellerNickname(),

@@ -153,7 +153,7 @@ public class CatalogService {
                     editionAsks,row.printing(),printing==null?null:printing.getVersionType(),
                     printing==null?null:printing.getPrintType(),source,card.getCategory(),card.getEnergyType(),row.quote(),
                     other.getOrDefault(card.getId(),List.of()).stream().filter(a->!a.variantId().equals(row.printing())).toList(),
-                    row.colors()==null?List.of():List.of(row.colors().split(",")),row.cost(),row.cardType());
+                    row.colors()==null?List.of():List.of(row.colors().split(",")),row.cost(),row.cardType(),row.views7d(),row.views30d(),row.watches30d());
         }).toList();
         return new CatalogView.Page<>(items,page,size,result.total(),(int)((result.total()+size-1)/size));
     }
@@ -524,7 +524,7 @@ public class CatalogService {
         return new CatalogView.CardSummary(
                 card.getId(), card.getCardSetId(), card.getName(), card.getCardNumber(),
                 card.getNameKo(), card.getNameEn(), card.getNameJa(), card.getRarity(),
-                card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(), null, null, null, null, List.of(), null, null, null, null, card.getCategory(), card.getEnergyType(),null,List.of(),List.of(),null,null
+                card.getDetailStatus(), card.getImageUrl(), card.getThumbnailUrl(), null, null, null, null, List.of(), null, null, null, null, card.getCategory(), card.getEnergyType(),null,List.of(),List.of(),null,null,0,0,0
         );
     }
 

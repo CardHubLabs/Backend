@@ -23,12 +23,17 @@ public class CollectionService {
     public record Card(UUID cardId, UUID englishVariantId, String gameCode, String name, String language, String imageUrl,
                        UUID setId, String setName, String cardNumber, String rarity, String versionType,
                        String printType, String sourceName) {}
-    public record Holding(Card card, Segment segment, int quantity, long costBasis, long averageCost, Long unitPrice, Long value) {}
+    public record Holding(Card card, Segment segment, int quantity, long costBasis, long averageCost, Long unitPrice, Long value,List<UUID> itemIds) {}
     public record Sale(UUID orderId, Segment segment, LocalDate date, long price, long fee, Long cost, Long profit, Card card) {}
     public record Portfolio(int quantity, long cost, long value, long unrealizedProfit, int unpriced,
                             long realizedProfit, int salesWithoutCost, List<Holding> holdings, List<Sale> sales, long pricedCost) {}
     public record Point(LocalDate date, long value, long costBasis, int unpriced, long pricedCost) {}
-    record Change(UUID orderId, Card card, Segment segment, LocalDate date, boolean purchase, long price, long fee) {}
+    record Change(UUID orderId, Card card, Segment segment, LocalDate date, boolean purchase, long price, long fee,
+                  UUID itemId, boolean correction, Segment replacement) {
+        Change(UUID orderId,Card card,Segment segment,LocalDate date,boolean purchase,long price,long fee) {
+            this(orderId,card,segment,date,purchase,price,fee,null,false,null);
+        }
+    }
     record Quote(LocalDate date,long price) {}
     record Balance(Card card,int quantity,long total) {
         long average() { return Math.round(total/(double)quantity); }
@@ -43,14 +48,21 @@ public class CollectionService {
               where i.returned_at is null and (o.buyer_id=? or o.seller_id=?) and (o.status='CONFIRMED' or
                   (o.status='REFUND_REQUESTED' and o.refund_origin='CONFIRMED'))
             )
-            select i.*,v.language,coalesce(en.card_id,v.card_id) card_id,coalesce(v.image_url,en.image_url,c.thumbnail_url,c.image_url) image_url,
+            select i.*,adj.action,adj.company,adj.grade,adj.label,coalesce(adj.created_at,i.settled) event_time,
+                v.language,coalesce(en.card_id,v.card_id) card_id,coalesce(v.image_url,en.image_url,c.thumbnail_url,c.image_url) image_url,
                 s.id set_id,s.name set_name,c.card_number,coalesce(v.rarity,c.rarity) rarity,v.version_type,v.print_type,v.source_name,
                 g.code,coalesce(i.english_variant_snapshot,v.english_variant_id,
                     case when v.language='EN' then v.id end) anchor
             from items i join card_variants v on v.id=i.card_variant_id
             left join card_variants en on en.id=coalesce(i.english_variant_snapshot,v.english_variant_id)
             join cards c on c.id=v.card_id join card_sets s on s.id=c.card_set_id join card_games g on g.id=s.game_id
-            where (?::text is null or g.code=?) order by i.settled,i.order_id,i.id
+            cross join lateral (
+                select null::text action,null::text company,null::text grade,null::text label,null::timestamptz created_at
+                union all
+                select action,company,grade,label,created_at from holding_corrections
+                where item_id=i.id and owner_id=i.buyer_id and owner_id=?
+            ) adj
+            where (?::text is null or g.code=?) order by event_time,i.order_id,i.id,adj.action nulls first
             """,(r,n)->{
             long price=r.getLong("unit_price"),subtotal=r.getLong("subtotal");
             int bps=r.getInt("fee_bps");
@@ -64,9 +76,12 @@ public class CollectionService {
                     r.getString("print_type"),r.getString("source_name")),
                 new Segment(r.getObject("card_variant_id",UUID.class),r.getString("card_condition_snapshot"),
                     r.getString("grading_company"),r.getString("grading_grade"),r.getString("grading_label")),
-                r.getTimestamp("settled").toInstant().atZone(SEOUL).toLocalDate(),
-                user.equals(r.getObject("buyer_id",UUID.class)),price,fee);
-        },user,user,game==null?null:game.name(),game==null?null:game.name());
+                r.getTimestamp("event_time").toInstant().atZone(SEOUL).toLocalDate(),
+                user.equals(r.getObject("buyer_id",UUID.class)),price,fee,r.getObject("id",UUID.class),
+                r.getString("action")!=null,"REGRADE".equals(r.getString("action"))?
+                   new Segment(r.getObject("card_variant_id",UUID.class),null,r.getString("company"),
+                        r.getString("grade"),r.getString("label")):null);
+        },user,user,user,game==null?null:game.name(),game==null?null:game.name());
     }
 
     private Map<Segment,List<Quote>> quotes(UUID user) {
@@ -107,11 +122,29 @@ public class CollectionService {
 
     static final class Ledger {
         private final Map<Segment,Balance> balances=new LinkedHashMap<>();
+        private final Map<Segment,LinkedHashSet<UUID>> inventory=new HashMap<>();
+        private final Map<UUID,Segment> held=new HashMap<>();
         private final List<Sale> sales=new ArrayList<>();
 
         void apply(Change c) {
+            if(c.correction()) {
+                Segment original=held.remove(c.itemId());
+                if(original==null) return;
+                inventory.get(original).remove(c.itemId());
+                var previous=balances.get(original);
+                long basis=previous.average();
+                if(previous.quantity()==1) balances.remove(original);
+                else balances.put(original,new Balance(c.card(),previous.quantity()-1,previous.total()-basis));
+                if(c.replacement()!=null) apply(new Change(c.orderId(),c.card(),c.replacement(),c.date(),true,
+                        basis,0,c.itemId(),false,null));
+                return;
+            }
             Balance current=balances.get(c.segment());
             if (c.purchase()) {
+                if(c.itemId()!=null) {
+                    held.put(c.itemId(),c.segment());
+                    inventory.computeIfAbsent(c.segment(),key->new LinkedHashSet<>()).add(c.itemId());
+                }
                 int q=current==null?0:current.quantity();
                 long cost=current==null?0:current.total();
                 balances.put(c.segment(),new Balance(c.card(),q+1,cost+c.price()));
@@ -120,6 +153,8 @@ public class CollectionService {
                 sales.add(new Sale(c.orderId(),c.segment(),c.date(),c.price(),c.fee(),cost,
                         cost==null?null:c.price()-c.fee()-cost,c.card()));
                 if (current==null) return;
+                var ids=inventory.get(c.segment());
+                if(ids!=null && !ids.isEmpty()) held.remove(ids.removeFirst());
                 if (current.quantity()==1) balances.remove(c.segment());
                 else balances.put(c.segment(),new Balance(current.card(),current.quantity()-1,current.total()-cost));
             }
@@ -138,12 +173,39 @@ public class CollectionService {
                 if (unit==null) unknown+=b.quantity();
                 else { value+=unit*b.quantity(); pricedCost+=basis; }
                 rows.add(new Holding(b.card(),entry.getKey(),b.quantity(),basis,b.average(),unit,
-                        unit==null?null:unit*b.quantity()));
+                        unit==null?null:unit*b.quantity(),List.copyOf(inventory.getOrDefault(entry.getKey(),new LinkedHashSet<>()))));
             }
             return new Portfolio(quantity,cost,value,value-pricedCost,unknown,
                 sales.stream().filter(s->s.profit()!=null).mapToLong(Sale::profit).sum(),
                 (int)sales.stream().filter(s->s.cost()==null).count(),rows,sales.reversed(),pricedCost);
         }
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void correct(UUID owner,CollectionController.Correction input) {
+        if(db.queryForList("""
+             select o.id from orders o join order_items i on i.order_id=o.id where o.buyer_id=? and i.id=?
+               and o.status='CONFIRMED' and not o.dispute_open and i.returned_at is null for update of o
+             """,owner,input.itemId()).isEmpty()) throw new SecurityException();
+        String label=null;
+        if("REGRADE".equals(input.action())) {
+            com.kant.cardhub.listing.domain.Grading.validateGrade(input.company(),input.grade());
+            label=com.kant.cardhub.listing.domain.Grading.canonicalLabel(input.company(),input.label());
+        } else if(!"REMOVE".equals(input.action()) || input.company()!=null || input.grade()!=null || input.label()!=null) {
+            throw new IllegalArgumentException("보유 카드 변경 사유와 등급을 확인해 주세요.");
+        }
+        if(Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from holding_corrections where owner_id=? and item_id=? and id=?
+                and action=? and (company,grade,label) is not distinct from (?,?,?))
+            """,Boolean.class,owner,input.itemId(),input.requestId(),input.action(),input.company(),input.grade(),label))) return;
+        var ledger=new Ledger();
+        changes(owner,null).forEach(ledger::apply);
+        if(!ledger.held.containsKey(input.itemId())) throw new com.kant.cardhub.common.error.BusinessException(
+                com.kant.cardhub.common.error.ErrorCode.CONFLICT,"보유 중인 카드만 변경할 수 있습니다.");
+        MarketAudit.changed(db.update("""
+            insert into holding_corrections(id,owner_id,item_id,action,company,grade,label)
+            values (?,?,?,?,?,?,?) on conflict do nothing
+            """,input.requestId(),owner,input.itemId(),input.action(),input.company(),input.grade(),label));
     }
 
     public Portfolio portfolio(UUID user, GameCode game) {

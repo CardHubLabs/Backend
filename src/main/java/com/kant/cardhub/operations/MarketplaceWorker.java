@@ -21,6 +21,11 @@ public class MarketplaceWorker {
     private final NotificationService notifications;
     private final UserService users;
 
+    @Scheduled(fixedDelayString="PT1H")
+    public void expireActivity() {
+        db.update("delete from discovery_events where received_at<now()-interval '90 days'");
+    }
+
     @Scheduled(fixedDelayString="PT15M")
     @Transactional
     public void notifyDeliveryDelay() {
