@@ -293,6 +293,13 @@ public class Order {
         touch(now);
     }
 
+    public void updateMemoCiphertext(String ciphertext,String key,Instant now) {
+        requireStatus(OrderStatus.PAID);
+        shippingAddressCiphertext=ciphertext;
+        shippingAddressKeyVersion=key;
+        touch(now);
+    }
+
     public void requestRefund(UUID actorId, Instant now) {
         requireBuyer(actorId);
         requireStatus(OrderStatus.PAID);

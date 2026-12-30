@@ -15,7 +15,7 @@ public record CartView(List<SellerGroup> sellerGroups, List<Item> unavailableIte
             List<Item> items,
             long itemsTotal,
             long shippingFee,
-            long orderTotal
+            long orderTotal,long reviewerCount
     ) {}
 
     public record Item(

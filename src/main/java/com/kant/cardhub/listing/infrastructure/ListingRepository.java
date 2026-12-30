@@ -56,17 +56,26 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
             + OPEN_CERT + " AND l.seller_id<>:seller ON CONFLICT DO NOTHING",nativeQuery=true)
     int flagOtherSellers(String company, String number, UUID excluded, UUID seller);
 
+    interface ReviewerTotal { UUID getSellerId(); long getReviewers(); }
+    @Query(value="""
+        select seller_id as "sellerId",count(distinct buyer_id) as reviewers from public_reviews
+        where seller_id in (:sellers) group by seller_id
+        """,nativeQuery=true)
+    List<ReviewerTotal> reviewers(java.util.Collection<UUID> sellers);
+
     interface SellerStats {
         String getNickname();
         Double getRating();
         long getReviewCount();
+        long getReviewerCount();
         long getSales();
     }
 
     @Query(value="""
         select u.nickname as nickname,
-          (select avg(rating) from reviews where seller_id=u.id) as rating,
-          (select count(*) from reviews where seller_id=u.id) as "reviewCount",
+          (select avg(rating) from public_reviews where seller_id=u.id) as rating,
+          (select count(*) from public_reviews where seller_id=u.id) as "reviewCount",
+          (select count(distinct buyer_id) from public_reviews where seller_id=u.id) as "reviewerCount",
           (select count(*) from orders where seller_id=u.id and status='CONFIRMED') as sales
         from users u where u.id=:seller
         """,nativeQuery=true)
@@ -99,8 +108,12 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
     @Query(value = """
             select l as listing,
                    (select u.nickname from User u where u.id = l.sellerId) as sellerNickname,
-                   (select avg(r.rating) from Review r where r.sellerId = l.sellerId) as sellerRating,
-                   (select count(r.id) from Review r where r.sellerId = l.sellerId) as sellerReviewCount,
+                   (select avg(r.rating) from Review r where r.sellerId = l.sellerId and r.hiddenAt is null
+                       and exists (select z.id from CommerceOrder z where z.id=r.orderId and z.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)) as sellerRating,
+                   (select count(r.id) from Review r where r.sellerId = l.sellerId and r.hiddenAt is null
+                       and exists (select z.id from CommerceOrder z where z.id=r.orderId and z.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)) as sellerReviewCount,
+                   (select count(distinct r.buyerId) from Review r where r.sellerId = l.sellerId and r.hiddenAt is null
+                       and exists (select z.id from CommerceOrder z where z.id=r.orderId and z.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)) as reviewerCount,
                    (select count(o.id) from CommerceOrder o where o.sellerId=l.sellerId and o.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED) as sellerConfirmedSales,
                    (select count(i.id) from ListingImage i where i.listingId = l.id) as photoCount
             """ + PUBLIC_SEARCH + """
@@ -109,7 +122,8 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
               case when :sort = 'priceDesc' then l.price end desc,
               case when :sort in ('priceAsc', 'priceDesc') then l.id end asc,
               case when :sort = 'seller'
-                  then (select avg(r.rating) from Review r where r.sellerId = l.sellerId) end desc nulls last,
+                  then (select avg(r.rating) from Review r where r.sellerId = l.sellerId and r.hiddenAt is null
+                       and exists (select z.id from CommerceOrder z where z.id=r.orderId and z.status=com.kant.cardhub.order.domain.OrderStatus.CONFIRMED)) end desc nulls last,
               case when :sort = 'condition' and l.grading.company is not null then 0
                    when :sort = 'condition' then 1 end asc,
               case when :sort = 'condition' then case cast(l.cardCondition as String)
@@ -139,6 +153,7 @@ public interface ListingRepository extends JpaRepository<Listing, UUID> {
         String getSellerNickname();
         Double getSellerRating();
         long getSellerReviewCount();
+        long getReviewerCount();
         long getSellerConfirmedSales();
         long getPhotoCount();
     }

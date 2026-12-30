@@ -40,6 +40,11 @@ public class ReviewController {
                 buyerId, orderId, request.rating(), request.tags(), request.content())));
     }
 
+    @GetMapping("/orders/{orderId}/review")
+    public ApiResponse<ReviewResponse> mine(@CurrentUserId UUID user,@PathVariable UUID orderId) {
+        return ApiResponse.success(ReviewResponse.from(reviewService.mine(user,orderId)));
+    }
+
     @GetMapping("/sellers/{sellerId}/reviews")
     public ApiResponse<SellerReviewsResponse> sellerReviews(
             @PathVariable UUID sellerId,

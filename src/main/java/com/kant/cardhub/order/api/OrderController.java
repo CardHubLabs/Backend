@@ -165,14 +165,24 @@ public class OrderController {
                 shipment.map(s->s.getTrackingNumber()).orElse(null),shipment.map(s->s.getShippedAt()).orElse(null),order.getShipBy()));
     }
 
+    public record Memo(@jakarta.validation.constraints.Size(max=200) String deliveryMemo) {}
+    @org.springframework.web.bind.annotation.PatchMapping("/orders/{orderId}/shipping-memo")
+    public ApiResponse<Void> memo(@CurrentUserId UUID user,@PathVariable UUID orderId,@Valid @RequestBody Memo input) {
+        orderService.memo(user,orderId,input.deliveryMemo());
+        return ApiResponse.empty();
+    }
+
+    public ApiResponse<List<OrderSummary>> purchases(UUID buyer,int page,int size) {return purchases(buyer,page,size,null);}
+
     @GetMapping("/users/me/orders")
     @Operation(summary = "내 구매내역 조회", description = "현재 사용자의 구매 주문을 최신순으로 조회합니다.")
     public ApiResponse<List<OrderSummary>> purchases(
             @CurrentUserId UUID buyerId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required=false) OrderStatus status
     ) {
-        return ApiResponse.success(summaries(orderService.purchases(buyerId, page, size)));
+        return ApiResponse.success(summaries(status==null?orderService.purchases(buyerId,page,size):orderService.history(buyerId,false,status,page,size)));
     }
 
     @GetMapping("/users/me/sales")
@@ -180,9 +190,10 @@ public class OrderController {
     public ApiResponse<List<OrderSummary>> sales(
             @CurrentUserId UUID sellerId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required=false) OrderStatus status
     ) {
-        return ApiResponse.success(summaries(orderService.sales(sellerId, page, size)));
+        return ApiResponse.success(summaries(status==null?orderService.sales(sellerId,page,size):orderService.history(sellerId,true,status,page,size)));
     }
 
     @PostMapping("/orders/{orderId}/cancel")
@@ -350,7 +361,7 @@ public class OrderController {
             boolean paymentInFlight, Instant shipBy, int feeBps, boolean disputeOpen,
             boolean reviewed, String refundActor, String refundStatus, UUID openTicketId, String returnStatus,
             String sellerNickname, String firstItemName, int itemCount,
-            List<OrderItemResponse> items
+            List<OrderItemResponse> items,Instant createdAt,Instant approvedAt,String paymentMethod
     ) {
         static OrderResponse from(
                 Order order,
@@ -377,7 +388,7 @@ public class OrderController {
                     order.isPaymentInFlight(), order.getShipBy(), order.getFeeBps(), order.isDisputeOpen(), reviewed,
                     order.getRefundActor(),state.refundStatus(),state.openTicketId(),state.returnStatus(),
                     state.sellerNickname(),state.firstItemName(),state.itemCount(),
-                    order.getItems().stream().map(item->OrderItemResponse.from(item,cards.get(item.getCardVariantId()))).toList());
+                    order.getItems().stream().map(item->OrderItemResponse.from(item,cards.get(item.getCardVariantId()))).toList(),order.getCreatedAt(),state.approvedAt(),state.paymentMethod());
         }
     }
 
@@ -440,14 +451,14 @@ public class OrderController {
             long totalAmount,
             OrderStatus status,
             Instant createdAt, String refundActor, String refundStatus, UUID openTicketId, String returnStatus,
-            String sellerNickname, String firstItemName, int itemCount
+            String sellerNickname, String firstItemName, int itemCount,Instant shipBy,boolean reviewed
     ) {
         static OrderSummary from(Order order,OrderCaseRead.State state) {
             return new OrderSummary(
                     order.getId(), order.getOrderNo(), order.getBuyerId(), order.getSellerId(),
                     order.getTotalAmount(), order.getStatus(), order.getCreatedAt(),
                     order.getRefundActor(),state.refundStatus(),state.openTicketId(),state.returnStatus(),
-                    state.sellerNickname(),state.firstItemName(),state.itemCount());
+                    state.sellerNickname(),state.firstItemName(),state.itemCount(),order.getShipBy(),state.reviewed());
         }
     }
 }

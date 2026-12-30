@@ -46,6 +46,8 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query("select o.id from CommerceOrder o where o.status = :status and o.paymentInFlight = false and o.reservationExpiresAt <= :now order by o.reservationExpiresAt")
     List<UUID> findExpirableIds(@Param("status") OrderStatus status, @Param("now") Instant now, Pageable pageable);
 
+    List<Order> findByBuyerIdAndStatusOrderByCreatedAtDescIdDesc(UUID buyerId,OrderStatus status,Pageable page);
+    List<Order> findBySellerIdAndStatusOrderByCreatedAtDescIdDesc(UUID sellerId,OrderStatus status,Pageable page);
     List<Order> findByBuyerIdOrderByCreatedAtDesc(UUID buyerId, Pageable pageable);
 
     List<Order> findBySellerIdOrderByCreatedAtDesc(UUID sellerId, Pageable pageable);

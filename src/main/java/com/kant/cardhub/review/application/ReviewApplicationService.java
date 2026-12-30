@@ -64,6 +64,12 @@ public class ReviewApplicationService {
         return new SellerReviews(reviews, average == null ? 0.0 : average, reviewRepository.countBySellerId(sellerId));
     }
 
+    @Transactional(readOnly=true)
+    public Review mine(UUID user, UUID orderId) {
+        return reviewRepository.findByOrderId(orderId).filter(r->r.getBuyerId().equals(user))
+            .orElseThrow(()->new com.kant.cardhub.common.error.BusinessException(com.kant.cardhub.common.error.ErrorCode.RESOURCE_NOT_FOUND));
+    }
+
     public record SellerReviews(List<Review> reviews, double averageRating, long totalCount) {
         public SellerReviews {
             reviews = List.copyOf(reviews);

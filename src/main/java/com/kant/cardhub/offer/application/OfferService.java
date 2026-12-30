@@ -69,8 +69,9 @@ public class OfferService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
         if (!listing.isReservable() || listingRepository.unavailable(listing.getId())) throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
         if (listing.isOwnedBy(buyerId)) throw new BusinessException(ErrorCode.OFFER_FORBIDDEN);
-        if (offeredPrice < Offer.MIN_PRICE || offeredPrice > listing.getPrice()) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "제안 가격은 500원 이상, 매물 가격 이하여야 합니다.");
+        if(!listing.isOffersEnabled()) throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
+        if (offeredPrice < Math.max(Offer.MIN_PRICE,listing.getMinOfferPrice()) || offeredPrice > listing.getPrice()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "설정된 최소 제안가와 현재 매물 가격을 확인해 주세요.");
         }
         expireForListing(listingId, clock.instant());
         if (offerRepository.existsByListingIdAndBuyerIdAndStatusIn(listingId, buyerId, ACTIVE_FOR_BUYER)) {
@@ -78,9 +79,10 @@ public class OfferService {
         }
         Instant now = clock.instant();
         try {
-            Offer offer = offerRepository.saveAndFlush(Offer.create(
-                    listingId, buyerId, listing.getSellerId(), offeredPrice, now.plus(OFFER_TTL), now
-            ));
+            Offer draft=Offer.create(
+                    listingId, buyerId, listing.getSellerId(), offeredPrice, now.plus(OFFER_TTL), now);
+            draft.snapshotPrice(listing.getPrice());
+            Offer offer=offerRepository.saveAndFlush(draft);
             actionRepository.save(OfferAction.create(
                     offer.getId(), buyerId, OfferActionType.CREATED, offeredPrice, now
             ));
@@ -117,10 +119,10 @@ public class OfferService {
 
         switch (decision) {
             case ACCEPT -> {
+                if(agreed(offer.getListingId())) throw new BusinessException(ErrorCode.CONFLICT);
                 offer.accept(actorId, now);
                 actionType = OfferActionType.ACCEPTED;
                 actionPrice = offer.acceptedPrice();
-                rejectCompetingOffers(offer, now);
             }
             case REJECT -> {
                 offer.reject(actorId, now);
@@ -186,8 +188,12 @@ public class OfferService {
         listingRepository.findAllById(result.getContent().stream().map(Offer::getListingId).distinct().toList())
                 .forEach(l->variants.put(l.getId(),l.getCardVariantId()));
         var cards=catalog.cardsForVariants(variants.values());
+        var outcomes=new java.util.HashMap<UUID,OfferRepository.Outcome>();
+        if(role==OfferRole.SELLER && !result.isEmpty())
+            offerRepository.outcomes(result.stream().map(Offer::getBuyerId).distinct().toList())
+                .forEach(r->outcomes.put(r.getBuyer(),r));
         return new OfferView.Page<>(
-                result.getContent().stream().map(o->toDetail(o,cards.get(variants.get(o.getListingId())))).toList(),
+                result.getContent().stream().map(o->toDetail(o,cards.get(variants.get(o.getListingId())),outcomes.get(o.getBuyerId()))).toList(),
                 result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages()
         );
     }
@@ -285,19 +291,8 @@ public class OfferService {
         return listing;
     }
 
-    private void rejectCompetingOffers(Offer accepted, Instant now) {
-        offerRepository.findAllByListingIdAndStatusIn(
-                accepted.getListingId(), EnumSet.of(OfferStatus.PENDING, OfferStatus.COUNTERED)
-        ).stream().filter(other -> !other.getId().equals(accepted.getId())).forEach(other -> {
-            other.rejectAfterCompetingOfferAccepted(now);
-            actionRepository.save(OfferAction.create(
-                    other.getId(), null, OfferActionType.REJECTED, null, now
-            ));
-            eventPorts.forEach(port -> port.onReply(
-                    other.getBuyerId(), other.getId(), other.getStatus(),
-                    "offer-reply:" + other.getId() + ":competing-rejected"
-            ));
-        });
+    public boolean agreed(UUID listingId) {
+        return offerRepository.existsByListingIdAndStatusInAndExpiresAtAfter(listingId,List.of(OfferStatus.ACCEPTED),clock.instant());
     }
 
     private static void requireParticipant(Offer offer, UUID actorId) {
@@ -306,15 +301,15 @@ public class OfferService {
         }
     }
 
-    private static OfferView.Detail toDetail(Offer offer) { return toDetail(offer,null); }
+    private static OfferView.Detail toDetail(Offer offer) { return toDetail(offer,null,null); }
 
-    private static OfferView.Detail toDetail(Offer offer,com.kant.cardhub.catalog.application.CatalogView.VariantCard card) {
+    private static OfferView.Detail toDetail(Offer offer,com.kant.cardhub.catalog.application.CatalogView.VariantCard card,OfferRepository.Outcome outcome) {
         Long acceptedPrice = offer.getStatus() == OfferStatus.ACCEPTED || offer.getStatus() == OfferStatus.CONSUMED
                 ? offer.acceptedPrice() : null;
         return new OfferView.Detail(
                 offer.getId(), offer.getListingId(), offer.getBuyerId(), offer.getSellerId(),
                 offer.getOfferedPrice(), offer.getCounterPrice(), acceptedPrice, offer.getStatus(),
-                offer.getExpiresAt(), offer.getCreatedAt(), offer.getUpdatedAt(),card
+                offer.getExpiresAt(), offer.getCreatedAt(), offer.getUpdatedAt(),card,outcome==null?null:outcome.getConfirmed(),outcome==null?null:outcome.getUnordered()
         );
     }
 }

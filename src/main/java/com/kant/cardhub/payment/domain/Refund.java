@@ -35,6 +35,10 @@ public class Refund {
 
     private int attempt = 1;
     private Instant requestedAt;
+    @Column(name="decided_at") private Instant decidedAt;
+    @Column(name="completed_at") private Instant completedAt;
+    public Instant getDecidedAt(){return decidedAt;}
+    public Instant getCompletedAt(){return completedAt;}
     private int processingCount;
     private boolean manualReviewRequired;
 
@@ -64,6 +68,7 @@ public class Refund {
         providerCode="MANUAL_REFUND_REJECTED";
         manualReviewRequired=false;
         decisionReason=reason;
+        decidedAt=now;
         updatedAt=now;
     }
 
@@ -71,6 +76,7 @@ public class Refund {
         if (status != RefundStatus.REQUESTED) throw new IllegalStateException("이미 처리 중인 환불입니다.");
         status = RefundStatus.FAILED;
         decisionReason = reason;
+        decidedAt=now;
         updatedAt = now;
     }
 
@@ -121,6 +127,7 @@ public class Refund {
         processingCount++;
         manualReviewRequired = processingCount >= 10;
         status = RefundStatus.PROCESSING;
+        if(decidedAt==null) decidedAt=now;
         updatedAt = now;
     }
 
@@ -137,6 +144,8 @@ public class Refund {
         this.decisionReason = null;
         this.attempt++;
         this.requestedAt = now;
+        decidedAt=null;
+        completedAt=null;
         this.processingCount = 0;
         this.manualReviewRequired = false;
         this.updatedAt = now;
@@ -146,6 +155,7 @@ public class Refund {
         requireResolving();
         manualReviewRequired = false;
         status = RefundStatus.APPROVED;
+        completedAt=now;
         providerCode = code;
         updatedAt = now;
     }

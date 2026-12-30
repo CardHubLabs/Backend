@@ -142,6 +142,11 @@ public class CaseController {
         db.update("insert into support_replies(id,ticket_id,actor_id,body,created_at) values(?,?,?,?,now())",
                 message,id,actor,input.body().trim());
         if (t.admin()) audit.record(actor,"SUPPORT_REPLY",id,null);
+        if(!t.admin()) db.update("""
+            insert into notifications(id,user_id,type,title,message,reference_type,reference_id,dedupe_key)
+            select gen_random_uuid(),u.id,'SUPPORT_REPLY','고객이 답변했습니다.','문의 내용을 확인해 주세요.','SUPPORT',?,?||u.id
+            from users u where role='ADMIN' and status='ACTIVE'
+            """,id,"support-reply:"+message+":");
         notifyParties(t,actor,NotificationType.SUPPORT_REPLY,"문의에 새 답변이 도착했습니다.");
         return ApiResponse.success(message);
     }

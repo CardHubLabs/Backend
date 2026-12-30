@@ -318,7 +318,8 @@ public class ListingService {
                 images.stream().map(this::toImage).toList(), listing.getCreatedAt(), listing.getUpdatedAt(), listing.getGrading(),
                 catalogService.cardsForVariants(List.of(listing.getCardVariantId())).get(listing.getCardVariantId()),
                 stats==null?null:stats.getNickname(), stats==null?null:stats.getRating(),
-                stats==null?null:stats.getReviewCount(), stats==null?null:stats.getSales(), listing.getVersion(),viewer==null?null:offers.activeForBuyer(listing.getId(),viewer)
+                stats==null?null:stats.getReviewCount(), stats==null?null:stats.getSales(), listing.getVersion(),viewer==null?null:offers.activeForBuyer(listing.getId(),viewer),
+                stats==null?null:stats.getReviewerCount(),listing.isOffersEnabled(),listing.getMinOfferPrice(),offers.agreed(listing.getId())
         );
     }
 
@@ -338,7 +339,8 @@ public class ListingService {
                 publicListing == null ? null : publicListing.getSellerConfirmedSales(),
                 publicListing == null ? null : publicListing.getPhotoCount(),
                 listing.getDescription(), listing.getVersion(),
-                own==null?null:own.getPendingOfferCount(),own==null?null:own.getMedian30d(),own==null?null:own.getVolume30d()
+                own==null?null:own.getPendingOfferCount(),own==null?null:own.getMedian30d(),own==null?null:own.getVolume30d(),publicListing==null?null:publicListing.getReviewerCount(),
+                listing.isOffersEnabled(),listing.getMinOfferPrice()
         );
     }
 

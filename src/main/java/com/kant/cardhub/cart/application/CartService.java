@@ -85,13 +85,15 @@ public class CartService {
                 bySeller.computeIfAbsent(item.sellerId(), ignored -> new ArrayList<>()).add(item);
             }
         }
+        Map<UUID,Long> counts=new java.util.HashMap<>();
+        if(!bySeller.isEmpty()) listingRepository.reviewers(bySeller.keySet()).forEach(r->counts.put(r.getSellerId(),r.getReviewers()));
         List<CartView.SellerGroup> groups = bySeller.entrySet().stream().map(entry -> {
             List<CartView.Item> available = entry.getValue().stream().filter(CartView.Item::available).toList();
             long itemsTotal = available.stream().mapToLong(CartView.Item::price).sum();
             long shippingFee = available.stream().mapToLong(CartView.Item::shippingFee).max().orElse(0);
             return new CartView.SellerGroup(
                     entry.getKey(), List.copyOf(entry.getValue()), itemsTotal, shippingFee,
-                    Math.addExact(itemsTotal, shippingFee)
+                    Math.addExact(itemsTotal, shippingFee),counts.getOrDefault(entry.getKey(),0L)
             );
         }).toList();
         return new CartView(groups, List.copyOf(unavailable), items.size());

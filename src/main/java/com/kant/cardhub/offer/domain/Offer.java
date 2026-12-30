@@ -47,6 +47,16 @@ public class Offer {
 
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
+    @Column(name="initial_price") private Long initialPrice;
+    public void snapshotPrice(long price) {
+        if(initialPrice!=null) throw invalidState();
+        this.initialPrice=price;
+    }
+
+    private void extend(Instant now) {
+        Instant minimum=now.plus(java.time.Duration.ofHours(24));
+        if(expiresAt.isBefore(minimum)) expiresAt=minimum;
+    }
 
     @Column(name = "accepted_at")
     private Instant acceptedAt;
@@ -129,6 +139,7 @@ public class Offer {
         else if (status == OfferStatus.COUNTERED) requireActor(buyerId, actorId);
         else throw invalidState();
         this.status = OfferStatus.ACCEPTED;
+        extend(now);
         this.acceptedAt = now;
         this.updatedAt = now;
     }
@@ -146,7 +157,9 @@ public class Offer {
         requireNotExpired(now);
         if (status != OfferStatus.PENDING || counterCount != 0) throw invalidState();
         requireActor(sellerId, actorId);
-        if (price < MIN_PRICE || price <= offeredPrice || price > listingPrice) throw invalidPrice();
+        long ceiling=initialPrice==null?listingPrice:Math.min(listingPrice,initialPrice);
+        if (price < MIN_PRICE || price <= offeredPrice || price >= ceiling) throw invalidPrice();
+        extend(now);
         this.counterPrice = price;
         this.counterCount = 1;
         this.status = OfferStatus.COUNTERED;

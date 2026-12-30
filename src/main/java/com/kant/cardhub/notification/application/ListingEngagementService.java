@@ -63,13 +63,19 @@ public class ListingEngagementService {
         }
     }
 
+    private static String key(String type,UUID seller,UUID variant,UUID user) {
+        return type+":"+seller+":"+variant+":"+user+":"+java.time.Instant.now().getEpochSecond()/3600;
+    }
+
     private void notifyVariantFollowers(UUID listingId, UUID variantId, UUID sellerId) {
         List<UUID> recipients = jdbcTemplate.queryForList("""
-                SELECT DISTINCT f.user_id
-                  FROM favorites f
-                 WHERE f.card_variant_id = ?
-                   AND f.user_id <> ?
-                """, UUID.class, variantId, sellerId);
+                select distinct f.user_id from favorites f
+                join card_variants a on a.id=f.card_variant_id join card_variants b on b.id=?
+                where f.user_id<>? and (a.id=b.id and not exists(select 1 from favorite_languages where user_id=f.user_id)
+                    or coalesce(a.english_variant_id,a.id)=coalesce(b.english_variant_id,b.id)
+                    and exists(select 1 from favorite_languages where user_id=f.user_id and language=b.language))
+                union select user_id from shop_follows where seller_id=?
+                """, UUID.class, variantId, sellerId,sellerId);
 
         if (recipients.isEmpty()) return;
         String name=jdbcTemplate.queryForObject("""
@@ -79,11 +85,11 @@ public class ListingEngagementService {
             notificationService.send(new NotificationCommand(
                     recipientId,
                     NotificationType.LISTING_ALERT,
-                    "관심 카드의 새 매물이 등록됐어요",
+                    "새 매물이 등록됐어요",
                     name+" · 새 매물을 확인해 보세요.",
                     "LISTING",
                     listingId,
-                    "LISTING_ALERT:" + listingId + ":" + recipientId
+                    key("LISTING_ALERT",sellerId,variantId,recipientId)
             ));
         }
     }
@@ -111,7 +117,7 @@ public class ListingEngagementService {
                     "같은 카드의 최저가가 변경되었습니다.",
                     "LISTING",
                     listingId,
-                    "UNDERCUT:" + listingId + ":" + price + ":" + recipientId
+                    key("UNDERCUT",sellerId,variantId,recipientId)
             ));
         }
     }

@@ -86,7 +86,7 @@ public class SecurityConfiguration {
                                 "/api/v1/catalog/**",
                                 "/api/v1/listings/**",
                                 "/api/v1/market/**",
-                                "/api/v1/sellers/*/reviews", "/api/v1/sellers/*", "/api/v1/sellers/*/listings",
+                                "/api/v1/selling-policy", "/api/v1/sellers/*/business", "/api/v1/sellers", "/api/v1/sellers/*/reviews", "/api/v1/sellers/*", "/api/v1/sellers/*/listings",
                                 "/api/v1/games/*/psa10"
                         ).permitAll()
                         .requestMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole("ADMIN")

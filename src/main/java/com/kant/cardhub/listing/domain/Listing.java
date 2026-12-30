@@ -42,6 +42,10 @@ public class Listing {
 
     @Column(nullable = false)
     private long price;
+    @Column(name="offers_enabled") private boolean offersEnabled=true;
+    @Column(name="min_offer_price") private long minOfferPrice=500;
+    public boolean isOffersEnabled() { return offersEnabled; }
+    public long getMinOfferPrice() { return minOfferPrice; }
 
     @Column(name = "shipping_fee", nullable = false)
     private long shippingFee;

@@ -19,6 +19,7 @@ public class Review {
 
     @Id
     private UUID id;
+    @Column(name="hidden_at") private Instant hiddenAt;
 
     @Column(name = "order_id", nullable = false, unique = true)
     private UUID orderId;

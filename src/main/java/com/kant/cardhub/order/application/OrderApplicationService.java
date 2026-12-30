@@ -10,6 +10,7 @@ import com.kant.cardhub.order.application.port.ListingSnapshot;
 import com.kant.cardhub.order.application.port.PurchasedCartCleanupPort;
 import com.kant.cardhub.order.application.port.OrderDeliveryProjectionPort;
 import com.kant.cardhub.order.domain.Order;
+import com.kant.cardhub.order.domain.OrderStatus;
 import com.kant.cardhub.order.domain.OrderItemDraft;
 import com.kant.cardhub.order.domain.ShippingAddressSnapshot;
 import com.kant.cardhub.order.infrastructure.OrderRepository;
@@ -38,6 +39,8 @@ public class OrderApplicationService {
     private final Clock clock;
     @org.springframework.beans.factory.annotation.Value("${cardhub.fee-waived:true}")
     private boolean feeWaived;
+    @org.springframework.beans.factory.annotation.Value("${cardhub.fee-waived-until:}")
+    private String waiverEnd;
 
     public OrderApplicationService(
             OrderRepository orderRepository,
@@ -140,7 +143,7 @@ public class OrderApplicationService {
                 buyerId, sellerId, drafts, address.ciphertext(), address.keyVersion(),
                 shippingAddressSchemaVersion, now);
         if (acceptedOfferId != null) order.getItems().getFirst().snapshotListPrice(listings.getFirst().price());
-        order.snapshotFee(feeWaived ? 0 : 500);
+        order.snapshotFee(feesWaived() ? 0 : 500);
         orderRepository.saveAndFlush(order);
         listingReservationPort.reserveAll(listingIds, order.getId(), order.getReservationExpiresAt());
         purchasedCartCleanupPort.removePurchasedListings(buyerId, listingIds);
@@ -182,6 +185,28 @@ public class OrderApplicationService {
         return new OrderDetail(
                 order, legacyShippingAddress, shippingAddress,
                 orderDeliveryProjectionPort.findByOrderId(orderId).orElse(null));
+    }
+
+    @Transactional(readOnly=true)
+    public List<Order> history(UUID user,boolean sales,OrderStatus status,int page,int size) {
+        if(page<0||size<1||size>100) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        var request=PageRequest.of(page,size);
+        return sales?orderRepository.findBySellerIdAndStatusOrderByCreatedAtDescIdDesc(user,status,request):
+                orderRepository.findByBuyerIdAndStatusOrderByCreatedAtDescIdDesc(user,status,request);
+    }
+
+    @Transactional
+    public void memo(UUID buyer,UUID orderId,String memo) {
+        Order order=lock(orderId);
+        order.requireBuyer(buyer);
+        if(order.getStatus()!=OrderStatus.PAID || order.getShippingAddressSchemaVersion()!=2 || order.isDisputeOpen())
+            throw new BusinessException(ErrorCode.CONFLICT);
+        var old=shippingAddressCodec.decode(sensitiveDataCipher.decrypt(new SensitiveDataCipher.EncryptedValue(
+                order.getShippingAddressCiphertext(),order.getShippingAddressKeyVersion())));
+        var changed=new ShippingAddressSnapshot(old.recipientName(),old.phoneNumber(),old.postalCode(),
+                old.addressLine1(),old.addressLine2(),memo);
+        var encrypted=sensitiveDataCipher.encrypt(shippingAddressCodec.encode(changed));
+        order.updateMemoCiphertext(encrypted.ciphertext(),encrypted.keyVersion(),clock.instant());
     }
 
     @Transactional
@@ -235,6 +260,11 @@ public class OrderApplicationService {
             throw new IllegalArgumentException("shippingAddress is required and must be at most 2000 characters");
         }
         return value.trim();
+    }
+
+    public boolean feesWaived() {
+        return feeWaived && (waiverEnd==null || waiverEnd.isBlank() || !java.time.LocalDate.now(clock.withZone(
+                java.time.ZoneId.of("Asia/Seoul"))).isAfter(java.time.LocalDate.parse(waiverEnd)));
     }
 
     public record OrderDetail(
