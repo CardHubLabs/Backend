@@ -1,5 +1,7 @@
 # CardHub Backend
 
+[V046–V058 백엔드 변경과 출시 검수](docs/backend-changes-v046-v058.md) · [프론트 화면별 연동](docs/frontend-integration-v046-v058.md)
+
 [V040–V045 주문·결제·정산과 가격 조회 변경 내역](docs/backend-changes-v040-v045.md) · [프론트 연동 우선순위](docs/frontend-integration-guide.md)
 
 [V033–V039 백엔드 변경 내역과 신규 API](docs/backend-changes-v033-v039.md)
