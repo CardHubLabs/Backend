@@ -75,10 +75,10 @@ compose ps --status running --services | grep -qx worker
 if [[ $1 == deploy ]]; then
   for attempt in {1..30}; do
     jobs=$(review_db -v since="$start_time" -f worker-ready.sql)
-    [[ $jobs == 2 ]] && break
+    [[ $jobs == 4 ]] && break
     sleep 3
   done
-  [[ $jobs == 2 ]] || { echo 'Worker did not report a successful run. Edge remains stopped.' >&2; exit 1; }
+  [[ $jobs == 4 ]] || { echo 'Worker did not report a successful run. Edge remains stopped.' >&2; exit 1; }
 fi
 compose run --rm --no-deps edge nginx -t
 compose up -d --force-recreate --no-deps edge

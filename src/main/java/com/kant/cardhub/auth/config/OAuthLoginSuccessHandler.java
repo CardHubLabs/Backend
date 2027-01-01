@@ -24,6 +24,8 @@ public class OAuthLoginSuccessHandler implements AuthenticationSuccessHandler {
     private final AuthSessionService authSessionService;
     private final AuthCookieService authCookieService;
     private final OAuthLoginRedirect redirect;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.kant.cardhub.auth.application.MobileGrants grants;
 
     public OAuthLoginSuccessHandler(
             OAuthUserProvisioningService provisioningService,
@@ -46,6 +48,15 @@ public class OAuthLoginSuccessHandler implements AuthenticationSuccessHandler {
         OAuth2AuthenticationToken oauth = (OAuth2AuthenticationToken) authentication;
         AuthTokens tokens;
         try {
+            String provider=oauth.getAuthorizedClientRegistrationId();
+            String ticket=MobileAuthorizationResolver.ticket(request,provider);
+            if(ticket!=null) {
+                var grant=grants.authorized(ticket,provider,oauth.getPrincipal(),null);
+                request.getSession().invalidate();
+                org.springframework.security.core.context.SecurityContextHolder.clearContext();
+                response.sendRedirect(grant.location());
+                return;
+            }
             User user = provisioningService.provision(oauth.getAuthorizedClientRegistrationId(), oauth.getPrincipal());
             tokens = authSessionService.create(user, request.getHeader("User-Agent"), request.getRemoteAddr());
         } catch (BusinessException exception) {

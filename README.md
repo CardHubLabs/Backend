@@ -1,5 +1,11 @@
 # CardHub Backend
 
+### 웹·iOS·Android 연동과 배포 준비 · V060–V065
+
+[화면별 작업과 API 변경](docs/mobile-api-integration.md) · [로그인·기기 관리](docs/mobile-auth.md) · [주문·결제 복구](docs/mobile-payment.md) · [푸시](docs/mobile-push.md) · [스토어 심사](docs/mobile-store-review.md) · [운영 배포와 복구](docs/production-deployment.md)
+
+앱 기능과 운영 결제는 기본적으로 꺼져 있습니다. 서울 배포 설정은 별도 환경용입니다. 현재 시드니 프로젝트에는 적용하지 마세요.
+
 [V059 프론트엔드 작업 목록과 검수 기준](docs/frontend-integration-v059.md) · [비공개 심사 환경 배포와 검증](ops/review/README.md) · [사업자등록 및 토스 신청 준비](docs/merchant-review.md)
 
 [V046–V058 백엔드 변경과 출시 검수](docs/backend-changes-v046-v058.md) · [프론트 화면별 연동](docs/frontend-integration-v046-v058.md)

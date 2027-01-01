@@ -11,7 +11,13 @@ export function problems(c) {
   if (!c || typeof c !== "object" || Array.isArray(c)) return ["JSON"];
   const bad = new Set();
   const check = (key, condition) => { if (!condition) bad.add(key); };
-  check("허용하지 않는 설정", Object.keys(c).every(k => Object.hasOwn(template,k)));
+  check("허용하지 않는 설정", Object.keys(c).every(k => Object.hasOwn(template,k) || k==="MOBILE"));
+  if (c.MOBILE !== undefined) {
+    const m=c.MOBILE;
+    check("MOBILE",m && Object.keys(m).every(k=>["APPLE_CLIENT_ID","APPLE_TEAM_ID","APPLE_KEY_ID","APPLE_PRIVATE_KEY_BASE64","FCM_PROJECT_ID"].includes(k) && present(m[k])));
+    if (Object.keys(m??{}).some(k=>k.startsWith("APPLE_")))
+      for(const k of ["APPLE_CLIENT_ID","APPLE_TEAM_ID","APPLE_KEY_ID","APPLE_PRIVATE_KEY_BASE64"]) check(k,present(m[k]));
+  }
   for (const k of Object.keys(template)) {
     if (typeof template[k] === "string") check(k, present(c[k]));
   }
@@ -54,6 +60,11 @@ export function render(c) {
   };
   for (const key of Object.keys(template)) {
     if (/^(JWT_SECRET|S3_BUCKET|KMS_KEY_ID|TOSS_(SECRET|SECURITY)_KEY|(KAKAO|NAVER|GOOGLE)_CLIENT_(ID|SECRET))$/.test(key)) app[key] = c[key];
+  }
+  for (const [key,value] of Object.entries(c.MOBILE??{})) app[key]=value;
+  if (app.FCM_PROJECT_ID) {
+    app.CARDHUB_PUSH_ENABLED=true;
+    app.GOOGLE_APPLICATION_CREDENTIALS="/etc/foil/push/service-account.json";
   }
   const pub = {
     REVIEW_HOST:c.REVIEW_HOST, SUPPORT_EMAIL:c.SUPPORT_EMAIL, CDN_DOMAIN:c.CDN_DOMAIN,

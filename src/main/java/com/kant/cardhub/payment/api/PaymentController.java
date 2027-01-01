@@ -34,6 +34,8 @@ import java.util.UUID;
 @Tag(name = "Payments", description = "Toss 결제 확인과 구매자 환불 요청·상태 조회 API")
 public class PaymentController {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.kant.cardhub.mobile.MobileCheckout mobileCheckout;
     private final PaymentApplicationService paymentService;
     private final RefundRequestService refundRequestService;
 
@@ -66,6 +68,7 @@ public class PaymentController {
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 100) String idempotencyKey,
             @Valid @RequestBody ConfirmPaymentRequest request
     ) {
+        mobileCheckout.requireMatchingAttempt(buyerId,request.orderId(),idempotencyKey);
         PaymentResult result = paymentService.confirm(new PaymentCommand(
                 buyerId, request.orderId(), request.paymentKey(), request.tossOrderId(),
                 request.amount(), idempotencyKey));

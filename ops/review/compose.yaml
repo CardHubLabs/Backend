@@ -58,6 +58,9 @@ services:
       CARDHUB_WORKER_ENABLED: "false"
   worker:
     <<: *runtime
+    volumes:
+      - /etc/foil/rds.pem:/etc/rds.pem:ro
+      - /etc/foil/review-push:/etc/foil/push:ro
     environment:
       <<: *app
       CARDHUB_WORKER_ENABLED: "true"
@@ -101,3 +104,4 @@ services:
     volumes:
       - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /etc/foil/review-links:/etc/foil/links:ro

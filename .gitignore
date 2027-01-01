@@ -4,6 +4,13 @@ HELP.md
 .env.*
 !.env.example
 ops/review/*.env
+ops/production/*.env
+ops/production/*.json
+!ops/production/*.example.json
+ops/mobile-links.json
+*.p8
+*service-account*.json
+*firebase-adminsdk*.json
 *.pgpass
 ops/review/*.json
 !ops/review/*.example.json

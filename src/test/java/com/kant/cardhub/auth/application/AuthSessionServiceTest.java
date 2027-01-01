@@ -47,7 +47,7 @@ class AuthSessionServiceTest {
     void createsOpaqueRefreshSessionAndAccessToken() {
         User user = new User("member@example.com", "member");
         when(repository.save(any(AuthSession.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(jwtTokenService.issue(user)).thenReturn(
+        when(jwtTokenService.issue(org.mockito.ArgumentMatchers.eq(user), any(java.util.UUID.class), org.mockito.ArgumentMatchers.eq("WEB"))).thenReturn(
                 new JwtTokenService.AccessToken("access-token", now.plus(Duration.ofMinutes(30)))
         );
 
@@ -104,7 +104,7 @@ class AuthSessionServiceTest {
             }
             return Optional.ofNullable(replacement.get());
         });
-        when(jwtTokenService.issue(user)).thenReturn(
+        when(jwtTokenService.issue(org.mockito.ArgumentMatchers.eq(user), any(java.util.UUID.class), org.mockito.ArgumentMatchers.eq("WEB"))).thenReturn(
                 new JwtTokenService.AccessToken("rotated-access-token", now.plus(Duration.ofMinutes(30)))
         );
 

@@ -81,6 +81,7 @@ public class Review {
         review.sellerId = sellerId;
         review.rating = rating;
         review.tagsJson = encodeTags(safeTags);
+        com.kant.cardhub.common.security.PublicContent.check(content);
         review.content = content;
         review.createdAt = now;
         review.updatedAt = now;

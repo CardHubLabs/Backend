@@ -97,9 +97,7 @@ public class UserService {
     private User activeUserForUpdate(UUID userId) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
-        if (user.getStatus() == UserStatus.SUSPENDED) {
-            throw new BusinessException(ErrorCode.USER_SUSPENDED);
-        }
+        // Suspension still allows withdrawal once all outstanding obligations are closed.
         if (user.getStatus() == UserStatus.WITHDRAWN) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }

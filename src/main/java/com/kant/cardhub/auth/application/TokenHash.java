@@ -5,12 +5,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
-final class TokenHash {
+public final class TokenHash {
 
     private TokenHash() {
     }
 
-    static String sha256(String value) {
+    public static String sha256(String value) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")
                     .digest(value.getBytes(StandardCharsets.UTF_8));

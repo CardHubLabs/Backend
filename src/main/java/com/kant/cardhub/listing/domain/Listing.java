@@ -298,6 +298,7 @@ public class Listing {
     }
 
     private static String normalizeDescription(String value) {
+        com.kant.cardhub.common.security.PublicContent.check(value);
         if (value == null || value.isBlank()) return null;
         String normalized = value.trim();
         if (normalized.length() > 2_000) {

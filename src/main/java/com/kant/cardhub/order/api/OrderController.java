@@ -44,6 +44,8 @@ import java.util.UUID;
 public class OrderController {
 
     private final OrderApplicationService orderService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.kant.cardhub.mobile.MobileCheckout checkoutRequests;
     private final OrderCaseRead cases;
     private final CatalogService catalog;
     private final com.kant.cardhub.shipment.infrastructure.ShipmentRepository shipments;
@@ -87,13 +89,14 @@ public class OrderController {
     )
     public ApiResponse<OrderResponse> createSingle(
             @CurrentUserId UUID buyerId,
-            @Valid @RequestBody SingleOrderRequest request
+            @Valid @RequestBody SingleOrderRequest request,
+            @org.springframework.web.bind.annotation.RequestHeader(name="Idempotency-Key",required=false) String key
     ) {
-        Order order = request.usesStructuredAddress()
+        Order order = checkoutRequests.create(buyerId,key,request,() -> request.usesStructuredAddress()
                 ? orderService.createSingle(
                         buyerId, request.listingId(), request.offerId(), request.shippingAddressSnapshot().toDomain())
                 : orderService.createSingle(
-                        buyerId, request.listingId(), request.offerId(), request.shippingAddress());
+                        buyerId, request.listingId(), request.offerId(), request.shippingAddress()));
         return ApiResponse.success(created(order));
     }
 
@@ -114,12 +117,13 @@ public class OrderController {
     )
     public ApiResponse<OrderResponse> createGroup(
             @CurrentUserId UUID buyerId,
-            @Valid @RequestBody GroupOrderRequest request
+            @Valid @RequestBody GroupOrderRequest request,
+            @org.springframework.web.bind.annotation.RequestHeader(name="Idempotency-Key",required=false) String key
     ) {
-        return ApiResponse.success(created(
+        return ApiResponse.success(created(checkoutRequests.create(buyerId,key,request,() ->
                 request.usesStructuredAddress()
                         ? orderService.create(buyerId, request.listingIds(), request.shippingAddressSnapshot().toDomain())
-                        : orderService.create(buyerId, request.listingIds(), request.shippingAddress())));
+                        : orderService.create(buyerId, request.listingIds(), request.shippingAddress()))));
     }
 
     private OrderResponse created(Order order) {

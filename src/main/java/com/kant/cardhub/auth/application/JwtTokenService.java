@@ -26,12 +26,14 @@ public class JwtTokenService {
         this.clock = clock;
     }
 
-    AccessToken issue(User user) {
+    AccessToken issue(User user, java.util.UUID sessionFamily,String platform) {
         Instant issuedAt = clock.instant();
         Instant expiresAt = issuedAt.plus(properties.accessTokenTtl());
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("cardhub")
                 .subject(user.getId().toString())
+                .claim("sid",sessionFamily.toString())
+                .claim("client",platform)
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
                 .claim("roles", List.of(user.getRole().name()))

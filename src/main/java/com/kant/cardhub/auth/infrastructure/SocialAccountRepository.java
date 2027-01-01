@@ -13,5 +13,7 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccount, UU
     @EntityGraph(attributePaths = "user")
     Optional<SocialAccount> findByProviderAndProviderSubject(SocialProvider provider, String providerSubject);
 
+    boolean existsByUser_IdAndProvider(UUID id,SocialProvider provider);
+
     void deleteAllByUserId(UUID userId);
 }

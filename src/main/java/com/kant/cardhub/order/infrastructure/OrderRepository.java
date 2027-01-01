@@ -15,6 +15,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
+    @Query("select o from CommerceOrder o left join fetch o.items where o.id=:id and o.buyerId=:buyer")
+    Optional<Order> findForReplay(UUID id,UUID buyer);
+
     @Query(value="select exists(select 1 from business_orders where order_id=?1)",nativeQuery=true)
     boolean isBusinessOrder(UUID orderId);
 

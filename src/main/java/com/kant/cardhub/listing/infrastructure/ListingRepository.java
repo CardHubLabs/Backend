@@ -18,6 +18,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ListingRepository extends JpaRepository<Listing, UUID> {
+    @Query(value="select members_blocked(:viewer,:seller)",nativeQuery=true)
+    boolean blockedMembers(UUID viewer, UUID seller);
+
+    @Query(value="select exists(select from withdrawal_requests where user_id=:user)",nativeQuery=true)
+    boolean withdrawing(UUID user);
 
     @Query("select l.sellerId from Listing l where l.id=:id")
     Optional<UUID> sellerOf(UUID id);

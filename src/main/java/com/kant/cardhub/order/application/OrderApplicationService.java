@@ -27,6 +27,7 @@ import java.util.UUID;
 @Service
 public class OrderApplicationService {
 
+    private final com.kant.cardhub.user.application.TradeAccess access;
     private final OrderRepository orderRepository;
     private final ListingReservationPort listingReservationPort;
     private final SensitiveDataCipher sensitiveDataCipher;
@@ -43,6 +44,7 @@ public class OrderApplicationService {
     private String waiverEnd;
 
     public OrderApplicationService(
+            com.kant.cardhub.user.application.TradeAccess access,
             OrderRepository orderRepository,
             ListingReservationPort listingReservationPort,
             SensitiveDataCipher sensitiveDataCipher,
@@ -54,6 +56,7 @@ public class OrderApplicationService {
             SellerService sellers,
             Clock clock
     ) {
+        this.access = access;
         this.orderRepository = orderRepository;
         this.listingReservationPort = listingReservationPort;
         this.sensitiveDataCipher = sensitiveDataCipher;
@@ -116,6 +119,7 @@ public class OrderApplicationService {
         List<UUID> listingIds = normalizeListingIds(requestedListingIds);
         List<ListingSnapshot> listings = listingReservationPort.lockAvailable(buyerId, listingIds);
         UUID sellerId = listings.getFirst().sellerId();
+        access.requireOpen(buyerId,sellerId);
         sellers.requireReady(sellerId);
         if (listings.stream().anyMatch(listing -> !sellerId.equals(listing.sellerId()))) {
             throw new IllegalArgumentException("A grouped order may contain listings from only one seller");

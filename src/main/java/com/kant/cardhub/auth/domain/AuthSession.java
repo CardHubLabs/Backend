@@ -35,6 +35,22 @@ public class AuthSession {
     private Instant revokedAt;
 
     private UUID replacedBySessionId;
+    @Column(nullable=false)
+    private UUID familyId;
+    @Column(nullable=false,length=12)
+    private String platform;
+    @Column(nullable=false)
+    private Instant authenticatedAt;
+
+    public UUID getFamilyId() { return familyId; }
+    public String getPlatform() { return platform; }
+    public Instant getAuthenticatedAt() { return authenticatedAt; }
+
+    public void bind(UUID family, String channel, Instant at) {
+        familyId = family;
+        platform = channel;
+        authenticatedAt = at;
+    }
 
     @Column(length = 512)
     private String userAgent;
@@ -62,6 +78,7 @@ public class AuthSession {
             String ipHash
     ) {
         this.id = UUID.randomUUID();
+        bind(id, "WEB", Instant.now());
         this.user = user;
         this.refreshTokenHash = refreshTokenHash;
         this.expiresAt = expiresAt;
@@ -90,8 +107,8 @@ public class AuthSession {
 
     public boolean concurrentRotation(Instant now, String agent, String addressHash) {
         return replacedBySessionId != null && revokedAt != null && now.isBefore(revokedAt.plusSeconds(5))
-                && userAgent != null && userAgent.equals(truncate(agent, 512))
-                && ipHash != null && ipHash.equals(addressHash);
+                && (!"WEB".equals(platform) || (userAgent != null && userAgent.equals(truncate(agent, 512))
+                && ipHash != null && ipHash.equals(addressHash)));
     }
 
     public boolean rotated() { return replacedBySessionId != null; }

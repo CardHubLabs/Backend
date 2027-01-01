@@ -40,23 +40,40 @@ public class AuthSessionService {
     @Transactional
     public AuthTokens create(User user, String userAgent, String remoteAddress) {
         ensureLoginAllowed(user);
-        return createSession(user, userAgent, remoteAddress);
+        return createSession(user, userAgent, remoteAddress,"WEB",null);
+    }
+
+    @Transactional
+    public AuthTokens createMobile(User user,String agent,String address,String platform) {
+        ensureLoginAllowed(user);
+        return createSession(user,agent,address,platform,null);
     }
 
     @Transactional(noRollbackFor = BusinessException.class)
     public AuthTokens reissue(String rawRefreshToken, String userAgent, String remoteAddress) {
+        return rotate(rawRefreshToken,userAgent,remoteAddress,false);
+    }
+
+    @Transactional(noRollbackFor = BusinessException.class)
+    public AuthTokens refreshMobile(String token,String agent,String address) {
+        return rotate(token,agent,address,true);
+    }
+
+    private AuthTokens rotate(String rawRefreshToken, String userAgent,String remoteAddress,boolean mobile) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
         Instant now = clock.instant();
         AuthSession current = sessionRepository.findByRefreshTokenHashForUpdate(TokenHash.sha256(rawRefreshToken))
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+        if (mobile == "WEB".equals(current.getPlatform())) throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         if (current.revoked()) {
             if (!current.rotated()) throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
             if (current.concurrentRotation(now, userAgent, remoteAddress == null ? null : TokenHash.sha256(remoteAddress))) {
                 throw new BusinessException(ErrorCode.CONFLICT, "다른 창에서 로그인 정보를 갱신 중입니다.");
             }
-            sessionRepository.revokeAllActiveByUserId(current.getUser().getId(), now);
+            if (mobile) sessionRepository.revokeFamily(current.getUser().getId(), current.getFamilyId(), now);
+            else sessionRepository.revokeAllActiveByUserId(current.getUser().getId(), now);
             throw new BusinessException(ErrorCode.REFRESH_TOKEN_REUSED);
         }
         if (current.expiredAt(now)) {
@@ -65,7 +82,7 @@ public class AuthSessionService {
         }
         ensureLoginAllowed(current.getUser());
 
-        AuthTokens tokens = createSession(current.getUser(), userAgent, remoteAddress);
+        AuthTokens tokens = createSession(current.getUser(), userAgent, remoteAddress,current.getPlatform(),current);
         AuthSession replacement = sessionRepository.findByRefreshTokenHashForUpdate(TokenHash.sha256(tokens.refreshToken()))
                 .orElseThrow(() -> new IllegalStateException("Replacement session was not saved"));
         current.rotate(replacement.getId(), now);
@@ -78,7 +95,15 @@ public class AuthSessionService {
             return;
         }
         sessionRepository.findByRefreshTokenHashForUpdate(TokenHash.sha256(rawRefreshToken))
+                .filter(s -> "WEB".equals(s.getPlatform()))
                 .ifPresent(session -> session.revoke(clock.instant()));
+    }
+
+    @Transactional
+    public void logoutMobile(String token) {
+        sessionRepository.findByRefreshTokenHashForUpdate(TokenHash.sha256(token))
+                .filter(s -> !"WEB".equals(s.getPlatform()) && !s.revoked())
+                .ifPresent(s -> s.revoke(clock.instant()));
     }
 
     @Transactional
@@ -87,7 +112,7 @@ public class AuthSessionService {
         sessionRepository.clearMetadata(userId);
     }
 
-    private AuthTokens createSession(User user, String userAgent, String remoteAddress) {
+    private AuthTokens createSession(User user, String userAgent, String remoteAddress, String platform, AuthSession previous) {
         Instant now = clock.instant();
         String refreshToken = newRefreshToken();
         AuthSession session = new AuthSession(
@@ -97,8 +122,10 @@ public class AuthSessionService {
                 userAgent,
                 remoteAddress == null ? null : TokenHash.sha256(remoteAddress)
         );
+        session.bind(previous==null?session.getId():previous.getFamilyId(),platform,
+                previous==null?now:previous.getAuthenticatedAt());
         sessionRepository.save(session);
-        JwtTokenService.AccessToken accessToken = jwtTokenService.issue(user);
+        JwtTokenService.AccessToken accessToken = jwtTokenService.issue(user,session.getFamilyId(),platform);
         return new AuthTokens(accessToken.value(), accessToken.expiresAt(), refreshToken);
     }
 

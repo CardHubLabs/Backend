@@ -1,0 +1,77 @@
+name: foil-production
+x-runtime: &runtime
+  image: ${API_IMAGE:?}
+  restart: unless-stopped
+  stop_grace_period: 45s
+  env_file:
+    - path: ${CONFIG_DIR:?}/app.env
+      format: raw
+  volumes:
+    - /etc/foil/rds.pem:/etc/rds.pem:ro
+  mem_limit: 1024m
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: awslogs
+    options:
+      awslogs-region: ap-northeast-2
+      awslogs-group: /foil/production
+      mode: non-blocking
+      max-buffer-size: 4m
+x-app: &app
+  SPRING_PROFILES_ACTIVE: prod,oauth
+  SPRING_FLYWAY_ENABLED: "false"
+  DB_POOL_MAX_SIZE: "5"
+  DB_POOL_MIN_IDLE: "1"
+  CARDHUB_RECONCILIATION_ENABLED: "true"
+  CARDHUB_LISTING_PUBLICATION_ENABLED: "true"
+  CARDHUB_UNFINISHED_SIGNUP_CLEANUP: "true"
+  AWS_REGION: ap-northeast-2
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=55 -XX:ActiveProcessorCount=2"
+services:
+  migrate:
+    profiles: [migration]
+    image: ${API_IMAGE:?}
+    mem_limit: 512m
+    env_file:
+      - path: ${CONFIG_DIR:?}/db.env
+        format: raw
+    environment:
+      CARDHUB_MIGRATE_ONLY: "true"
+    volumes:
+      - /etc/foil/rds.pem:/etc/rds.pem:ro
+  api:
+    <<: *runtime
+    environment:
+      <<: *app
+      CARDHUB_WORKER_ENABLED: "false"
+  worker:
+    <<: *runtime
+    environment:
+      <<: *app
+      CARDHUB_WORKER_ENABLED: "true"
+      SPRING_MAIN_WEB_APPLICATION_TYPE: none
+    volumes:
+      - /etc/foil/rds.pem:/etc/rds.pem:ro
+      - /etc/foil/production-push:/etc/foil/push:ro
+  frontend:
+    image: ${WEB_IMAGE:?}
+    restart: unless-stopped
+    mem_limit: 768m
+    security_opt: [no-new-privileges:true]
+    environment:
+      FOIL_INTERNAL_API_URL: http://api:8080
+  edge:
+    image: ${EDGE_IMAGE:?}
+    restart: unless-stopped
+    depends_on: [api,frontend]
+    mem_limit: 128m
+    ports: ["443:443"]
+    environment:
+      NGINX_ENVSUBST_FILTER: "^(PUBLIC_HOST|CDN_DOMAIN|ADMIN_CIDR)$"
+      PUBLIC_HOST: ${PUBLIC_HOST:?}
+      CDN_DOMAIN: ${CDN_DOMAIN:?}
+      ADMIN_CIDR: ${ADMIN_CIDR:?}
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /etc/foil/production-links:/etc/foil/links:ro
