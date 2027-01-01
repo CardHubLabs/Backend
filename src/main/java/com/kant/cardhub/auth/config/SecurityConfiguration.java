@@ -51,6 +51,7 @@ public class SecurityConfiguration {
             OAuthLoginSuccessHandler successHandler,
             OAuthLoginFailureHandler failureHandler,
             AuthProperties authProperties,
+            com.kant.cardhub.auth.application.MobileGrants grants,
             ActiveUserFilter activeUserFilter
     ) throws Exception {
         CookieCsrfTokenRepository csrfRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
@@ -82,7 +83,9 @@ public class SecurityConfiguration {
                 )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers("/api/v1/auth/logout-all").authenticated()
                         .requestMatchers(
+                                "/api/v1/app-config",
                                 "/actuator/health/**",
                                 "/api/v1/auth/**",
                                 "/api/v1/webhooks/toss",
@@ -116,7 +119,9 @@ public class SecurityConfiguration {
                 .addFilterAfter(activeUserFilter, BearerTokenAuthenticationFilter.class);
 
         if (clientRegistrations.getIfAvailable() != null) {
-            http.oauth2Login(oauth -> oauth.successHandler(successHandler).failureHandler(failureHandler));
+            var resolver=new MobileAuthorizationResolver(clientRegistrations.getIfAvailable(),grants);
+            http.oauth2Login(oauth -> oauth.authorizationEndpoint(e->e.authorizationRequestResolver(resolver))
+                    .successHandler(successHandler).failureHandler(failureHandler));
         }
         return http.build();
     }

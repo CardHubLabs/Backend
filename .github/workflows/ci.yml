@@ -1,9 +1,15 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish the verified backend image from main
+        default: false
   pull_request:
   push:
-    branches: [main, "release/**"]
+    branches: [main, "release/**", "feat/foil-web-mobile"]
 
 permissions:
   contents: read
@@ -34,10 +40,11 @@ jobs:
           node-version: "24"
       - name: Verify review infrastructure without AWS credentials
         run: |
-          for script in ops/review/*.sh; do bash -n "$script"; done
-          CHECK_COMPOSE=1 node --test ops/review/review.test.mjs
+          for script in ops/review/*.sh ops/production/*.sh; do bash -n "$script"; done
+          CHECK_COMPOSE=1 node --test ops/review/review.test.mjs ops/production/production.test.mjs
           bash ops/review/smoke-edge.sh
-          pipx run cfn-lint -r ap-northeast-2 -t ops/review/seoul.yaml
+          bash ops/production/smoke-edge.sh
+          pipx run cfn-lint -r ap-northeast-2 -t ops/review/seoul.yaml ops/production/seoul.yaml
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -61,12 +68,22 @@ jobs:
           bash -n ops/check-release.sh
           java -jar build/libs/*.jar
           psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -U cardhub -d cardhub_test -f ops/reconcile.sql > build/reconciliation.txt
+          psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -U cardhub -d cardhub_test -f ops/production/monitor.sql > build/monitoring.txt
           if [ -s build/reconciliation.txt ]; then
             cut -d '|' -f 1 build/reconciliation.txt | sort | uniq -c
             exit 1
           fi
       - name: Build immutable container
         run: docker build --tag cardhub:${{ github.sha }} .
+      - name: Save the exact image built by this check
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        run: docker save "cardhub:$GITHUB_SHA" -o "$RUNNER_TEMP/backend.tar"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        with:
+          name: production-image
+          retention-days: 1
+          path: ${{ runner.temp }}/backend.tar
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -76,3 +93,28 @@ jobs:
             build/reports/tests/test
             build/reports/jacoco/test
           if-no-files-found: ignore
+
+  publish:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    runs-on: ubuntu-latest
+    environment: production-image
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: production-image
+          path: ${{ runner.temp }}
+      - name: Publish the approved backend revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/cardhublabs/backend
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker load -i "$RUNNER_TEMP/backend.tar"
+          docker tag "cardhub:$GITHUB_SHA" "$image:$GITHUB_SHA"
+          docker push "$image:$GITHUB_SHA"
+          docker inspect --format '{{index .RepoDigests 0}}' "$image:$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

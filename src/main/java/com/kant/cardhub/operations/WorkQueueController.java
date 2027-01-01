@@ -19,7 +19,7 @@ public class WorkQueueController {
     private final ReviewMode mode;
     private final com.kant.cardhub.payment.infrastructure.TossPaymentProperties payments;
 
-    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT, ITEM_REFUND, RECOVERY, VARIANT_REVIEW, CERT_WARNING }
+    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT, REPORT_OVERDUE, ITEM_REFUND, RECOVERY, VARIANT_REVIEW, CERT_WARNING }
     public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page,List<Worker> workers) {}
     public record Worker(String name,java.time.Instant lastRanAt,int failed,int processed,int expectedEverySeconds,boolean stale) {}
 
@@ -47,6 +47,10 @@ public class WorkQueueController {
               and (not ? or not s.sync_required) and (?::uuid is null or ? not in (o.buyer_id,o.seller_id))
               and not exists(select 1 from payout_allocations a where a.settlement_id=s.id and a.active)
         union all select 'REVIEW_REPORT',review_id,null,min(created_at) from review_reports where resolved_at is null group by review_id
+        union all select 'REPORT_OVERDUE',id,order_id,created_at from support_tickets
+            where status='OPEN' and category in ('LISTING','USER') and created_at<=now()-interval '24 hours'
+        union all select 'REPORT_OVERDUE',review_id,null,min(created_at) from review_reports
+            where resolved_at is null and created_at<=now()-interval '24 hours' group by review_id
         union all select 'ITEM_REFUND',x.ticket_id,x.order_id,x.received_at from item_refunds x
             join order_returns r using(ticket_id) where r.status='RECEIVED' and x.state in ('REQUESTED','UNKNOWN','PROCESSING')
         union all select 'RECOVERY',ticket_id,order_id,completed_at from item_refunds where recovery_due>0 and recovered_at is null

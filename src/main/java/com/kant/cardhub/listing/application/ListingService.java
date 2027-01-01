@@ -124,7 +124,8 @@ public class ListingService {
 
     public ListingView.Detail detail(UUID listingId, UUID viewer) {
         Listing listing = find(listingId);
-        if (listing.isBlocked()
+        if ((viewer!=null && listingRepository.blockedMembers(viewer,listing.getSellerId()))
+                || listing.isBlocked()
                 || (listing.getStatus()==ListingStatus.ACTIVE && listingRepository.unavailable(listing.getId()))
                 || listing.getStatus() == ListingStatus.DELETED
                 || listing.getStatus() == ListingStatus.HIDDEN) {
@@ -165,6 +166,7 @@ public class ListingService {
     ) {
         requirePublication();
         activeUserLock.requireActive(sellerId);
+        if (listingRepository.withdrawing(sellerId)) throw new BusinessException(ErrorCode.CONFLICT);
         sellers.requireReady(sellerId);
         UUID cardVariantId = catalogService.tradingEdition(englishVariantId, language);
         List<UploadView.Attachment> attachments = uploadService.attachUploads(sellerId, uploadSessionIds);
@@ -243,6 +245,7 @@ public class ListingService {
     public ListingView.Detail activate(UUID sellerId, UUID listingId) {
         requirePublication();
         activeUserLock.requireActive(sellerId);
+        if (listingRepository.withdrawing(sellerId)) throw new BusinessException(ErrorCode.CONFLICT);
         sellers.requireReady(sellerId);
         Listing listing = lockOwned(sellerId, listingId);
         listing.activate(sellerId, clock.instant());

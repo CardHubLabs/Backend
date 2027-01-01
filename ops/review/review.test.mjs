@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { template, problems, render } from "./check.mjs";
-import { gate, issue, revoke } from "./gate.mjs";
+import { gate, issue, examiner, revoke } from "./gate.mjs";
 
 function fixture() {
   const c = structuredClone(template);
@@ -29,6 +29,8 @@ test("reject incomplete, unsafe or examiner configs, including arbitrary environ
   }
   assert.throws(()=>render({...c,CARDHUB_PG_APPROVED:true}));
   assert.ok(problems({...c,AUDIENCE:"examiner",TEST_CHECKOUT:true}).includes("OPERATOR.name"));
+  assert.throws(()=>render({...c,MOBILE:{SPRING_PROFILES_ACTIVE:"prod"}}));
+  assert.throws(()=>render({...c,MOBILE:{APPLE_KEY_ID:"incomplete"}}));
   const files=render(c);
   for(const key of Object.keys(c).filter(k=>/SECRET|PASSWORD|SECURITY_KEY/.test(k))) {
     assert.equal(files["public.env"].includes(c[key]),false);
@@ -62,6 +64,17 @@ test("gate requires an unexpired one-use invite, same origin and revocable cooki
   assert.equal((await check(cookie)).status,204);
   revoke(dir,id);
   assert.equal((await check(cookie)).status,401);
+  const repeat=examiner(dir,2);
+  const browser=await enter(repeat.invite);
+  const app=await enter(repeat.invite);
+  for (const response of [browser,app]) {
+    const identity=response.headers.get("set-cookie").split(";")[0];
+    assert.equal(identity.includes(repeat.invite),false);
+    assert.equal((await check(identity)).status,204);
+  }
+  revoke(dir,repeat.id);
+  assert.equal((await check(browser.headers.get("set-cookie").split(";")[0])).status,401);
+  assert.equal((await enter(repeat.invite)).status,401);
   const old=issue(dir,1);
   writeFileSync(join(dir,old.id+".pending"),"1");
   assert.equal((await enter(old.invite)).status,401);

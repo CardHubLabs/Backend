@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class BidController {
     private final JdbcTemplate db;
+    private final com.kant.cardhub.user.application.TradeAccess access;
     public record Request(@NotNull UUID variantId,CardCondition minCondition,String company,String grade,
                           @Size(max=50) String label,@Positive @Max(1000000000) long price) {}
     public record Bid(UUID id,UUID cardId,UUID variantId,String language,String minCondition,String company,
@@ -54,6 +55,7 @@ public class BidController {
         String condition=Objects.toString(input.minCondition(),null);
         if(db.queryForList("select id from users where id=? and status='ACTIVE' for update",buyer).isEmpty())
             throw new BusinessException(ErrorCode.FORBIDDEN);
+        access.requireOpen(buyer);
         if(Boolean.TRUE.equals(db.queryForObject("""
             select exists(select 1 from active_bids where buyer_id=? and variant_id=?
                 and (min_condition,company,grade,label) is not distinct from (?,?,?,?))

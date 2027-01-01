@@ -44,8 +44,10 @@ public class OfferService {
     private final com.kant.cardhub.catalog.application.CatalogService catalog;
     private final List<OfferEventPort> eventPorts;
     private final ActiveUserLock activeUserLock;
+    private final com.kant.cardhub.user.application.TradeAccess access;
 
     public OfferService(
+            com.kant.cardhub.user.application.TradeAccess access,
             OfferRepository offerRepository,
             OfferActionRepository actionRepository,
             ListingRepository listingRepository,
@@ -53,6 +55,7 @@ public class OfferService {
             List<OfferEventPort> eventPorts,
             ActiveUserLock activeUserLock,com.kant.cardhub.catalog.application.CatalogService catalog
     ) {
+        this.access = access;
         this.offerRepository = offerRepository;
         this.actionRepository = actionRepository;
         this.listingRepository = listingRepository;
@@ -68,6 +71,7 @@ public class OfferService {
         Listing listing = listingRepository.findByIdForUpdate(listingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.LISTING_NOT_FOUND));
         if (!listing.isReservable() || listingRepository.unavailable(listing.getId())) throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
+        access.requireOpen(buyerId,listing.getSellerId());
         if (listing.isOwnedBy(buyerId)) throw new BusinessException(ErrorCode.OFFER_FORBIDDEN);
         if(!listing.isOffersEnabled()) throw new BusinessException(ErrorCode.LISTING_INVALID_STATE);
         if (offeredPrice < Math.max(Offer.MIN_PRICE,listing.getMinOfferPrice()) || offeredPrice > listing.getPrice()) {
@@ -110,6 +114,7 @@ public class OfferService {
             lockedListing = lockActiveListing(listingId);
             expireForListing(listingId, clock.instant());
             offer = locked(offerId);
+            access.requireOpen(offer.getBuyerId(),offer.getSellerId());
         } else {
             offer = locked(offerId);
         }

@@ -68,7 +68,7 @@ public class ListingEngagementService {
     private void notifyBidders(UUID listing) {
         var matches=jdbcTemplate.queryForList("""
             select distinct b.buyer_id from active_bids b join available_listings l on l.card_variant_id=b.variant_id
-            where l.id=? and b.buyer_id<>l.seller_id and l.price<=b.price and (
+            where l.id=? and b.buyer_id<>l.seller_id and not members_blocked(b.buyer_id,l.seller_id) and l.price<=b.price and (
               (b.min_condition is not null and l.card_condition is not null and
                 raw_condition_rank(l.card_condition)<=raw_condition_rank(b.min_condition))
               or (b.company is not null and (b.company,b.grade,b.label) is not distinct from
@@ -87,11 +87,11 @@ public class ListingEngagementService {
         List<UUID> recipients = jdbcTemplate.queryForList("""
                 select distinct f.user_id from favorites f
                 join card_variants a on a.id=f.card_variant_id join card_variants b on b.id=?
-                where f.user_id<>? and (a.id=b.id and not exists(select 1 from favorite_languages where user_id=f.user_id)
+                where f.user_id<>? and not members_blocked(f.user_id,?) and (a.id=b.id and not exists(select 1 from favorite_languages where user_id=f.user_id)
                     or coalesce(a.english_variant_id,a.id)=coalesce(b.english_variant_id,b.id)
                     and exists(select 1 from favorite_languages where user_id=f.user_id and language=b.language))
                 union select user_id from shop_follows where seller_id=?
-                """, UUID.class, variantId, sellerId,sellerId);
+                """, UUID.class, variantId, sellerId,sellerId,sellerId);
 
         if (recipients.isEmpty()) return;
         String name=jdbcTemplate.queryForObject("""
@@ -122,8 +122,8 @@ public class ListingEngagementService {
                    AND moderation_status = 'CLEAR'
                    AND price > ?
                    AND id <> ?
-                   AND seller_id <> ?
-                """, UUID.class, variantId, listingId, price, listingId, sellerId);
+                   AND seller_id <> ? AND NOT members_blocked(seller_id,?)
+                """, UUID.class, variantId, listingId, price, listingId, sellerId, sellerId);
 
         for (UUID recipientId : recipients) {
             notificationService.send(new NotificationCommand(

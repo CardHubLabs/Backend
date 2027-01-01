@@ -34,6 +34,10 @@ public class OAuthUserProvisioningService {
                 .orElseGet(() -> create(provider, profile));
     }
 
+    public String subject(String registrationId, OAuth2User principal) {
+        return profile(SocialProvider.fromRegistrationId(registrationId),principal.getAttributes()).subject();
+    }
+
     private User create(SocialProvider provider, OAuthProfile profile) {
         String alias = profile.nickname();
         if (alias == null || alias.isBlank() || alias.contains("@") || alias.equalsIgnoreCase(profile.email()))
@@ -49,6 +53,7 @@ public class OAuthUserProvisioningService {
     @SuppressWarnings("unchecked")
     private OAuthProfile profile(SocialProvider provider, Map<String, Object> attributes) {
         return switch (provider) {
+            case APPLE -> new OAuthProfile(string(attributes.get("sub")),null,null);
             case GOOGLE -> new OAuthProfile(
                     string(attributes.get("sub"), attributes.get("id")),
                     nullableString(attributes.get("email")),

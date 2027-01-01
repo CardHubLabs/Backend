@@ -22,6 +22,8 @@ import java.util.stream.Stream;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.kant.cardhub.auth.application.AppleIdentity apple;
     private final AuthSessionService authSessionService;
     private final AuthCookieService authCookieService;
     private final ObjectProvider<ClientRegistrationRepository> registrations;
@@ -39,12 +41,11 @@ public class AuthController {
     @GetMapping("/providers")
     ApiResponse<List<String>> providers() {
         ClientRegistrationRepository repository = registrations.getIfAvailable();
-        if (repository == null) {
-            return ApiResponse.success(List.of());
-        }
-        return ApiResponse.success(Stream.of("kakao", "naver", "google")
-                .filter(id -> repository.findByRegistrationId(id) != null)
-                .toList());
+        var enabled=new java.util.ArrayList<String>();
+        if(repository!=null) Stream.of("kakao","naver","google")
+                .filter(id -> repository.findByRegistrationId(id)!=null).forEach(enabled::add);
+        if(apple!=null && apple.enabled()) enabled.add("apple");
+        return ApiResponse.success(enabled);
     }
 
     @GetMapping("/csrf")

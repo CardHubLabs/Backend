@@ -40,11 +40,214 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=${TEST_DB_URL}",
         "spring.datasource.username=${TEST_DB_USERNAME}",
         "spring.datasource.password=${TEST_DB_PASSWORD}",
+        "cardhub.auth.oauth-success-url=https://review.foil.test/auth/callback",
         "cardhub.fee-waived=false", "cardhub.worker.enabled=false"
 })
 @ActiveProfiles("postgres-test")
 @EnabledIfEnvironmentVariable(named="TEST_DB_URL", matches="jdbc:postgresql://(localhost|127[.]0[.]0[.]1):[0-9]+/[a-z_]+_test")
 class ReleasePostgresTest {
+    @Autowired com.kant.cardhub.auth.application.MobileGrants grants;
+    @Autowired com.kant.cardhub.mobile.MobileCheckout checkout;
+    @Autowired com.kant.cardhub.mobile.MemberController members;
+    @Autowired com.kant.cardhub.mobile.WithdrawalService withdrawals;
+    @Autowired com.kant.cardhub.auth.application.AuthSessionService authSessions;
+    @Autowired com.kant.cardhub.common.security.SensitiveDataCipher cipher;
+    @Autowired com.kant.cardhub.mobile.AppReleasePolicy releases;
+
+    @Test
+    void firstAppleCallbackCreatesAUserAndOnlyReturnsAOneTimeHandoff() {
+        String subject="apple-"+UUID.randomUUID();
+        var principal=new org.springframework.security.oauth2.core.user.DefaultOAuth2User(
+                List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("OAUTH2_USER")),
+                java.util.Map.of("sub",subject),"sub");
+        String ticket=com.kant.cardhub.auth.application.MobileGrants.random();
+        String verifier=com.kant.cardhub.auth.application.MobileGrants.random();
+        String state=com.kant.cardhub.auth.application.MobileGrants.random();
+        db.update("""
+            insert into mobile_grants(ticket_hash,platform,provider,challenge,client_state,expires_at)
+            values(?,'IOS','apple',?,?,now()+interval '10 minutes')
+            """,com.kant.cardhub.auth.application.TokenHash.sha256(ticket),
+                com.kant.cardhub.auth.application.MobileGrants.challenge(verifier),state);
+        grants.open(ticket,"apple");
+        assertThatThrownBy(()->grants.open(ticket,"apple")).isInstanceOf(BusinessException.class);
+        var response=grants.authorized(ticket,"apple",principal,"sample-provider-credential");
+        assertThat(response.location()).startsWith("https://review.foil.test/app/login?code=")
+                .endsWith("&state="+state).doesNotContain(ticket,"credential",subject,"accessToken","refreshToken");
+        var id=db.queryForObject("select user_id from social_accounts where provider='APPLE' and provider_subject=?",
+                UUID.class,subject);
+        assertThat(state("select ciphertext from apple_credentials where user_id=?",id)).doesNotContain("sample-provider-credential");
+        String code=response.location().split("code=")[1].split("&")[0];
+        var exchange=grants.exchange(code,verifier,state,null,new org.springframework.mock.web.MockHttpServletRequest());
+        assertThat(exchange.linked()).isFalse();
+        assertThat(exchange.tokens().accessToken()).isNotBlank();
+        assertThatThrownBy(()->grants.authorized(ticket,"apple",principal,"sample-provider-credential"))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void appCompatibilityDoesNotChangeTheWebPolicy() {
+        try {
+            db.update("""
+                update app_releases set features_enabled=true,min_build=5,recommended_build=8,
+                    store_url='https://play.google.com/store/apps/details?id=example.foil' where platform='ANDROID'
+                """);
+            assertThat(releases.allowed("ANDROID","4")).isFalse();
+            assertThat(releases.allowed("ANDROID","5")).isTrue();
+            db.update("update app_releases set maintenance=true where platform='ANDROID'");
+            assertThat(releases.allowed("ANDROID","8")).isFalse();
+            assertThat(draft(null)).isNotNull();
+        } finally {
+            db.update("""
+                update app_releases set features_enabled=false,min_build=1,recommended_build=1,
+                    store_url=null,maintenance=false where platform='ANDROID'
+                """);
+        }
+    }
+
+    @Test
+    void appleRevocationIsQueuedOnlyAfterWithdrawalAndRetriesWithoutUndoingIt() {
+        var apple=org.mockito.Mockito.mock(com.kant.cardhub.auth.application.AppleIdentity.class);
+        org.mockito.Mockito.when(apple.enabled()).thenReturn(true);
+        org.mockito.Mockito.doThrow(new IllegalStateException()).doNothing().when(apple).revoke("sample-refresh");
+        var encrypted=cipher.encrypt("sample-refresh");
+        db.update("insert into apple_credentials(user_id,ciphertext,key_version) values(?,?,?)",
+                buyer,encrypted.ciphertext(),encrypted.keyVersion());
+        var worker=new com.kant.cardhub.mobile.IdentityWorker(db,withdrawals,cipher,apple,null);
+        assertThat(worker.revokeOne()).isFalse();
+        assertThat(withdrawals.request(buyer).status()).isEqualTo("COMPLETED");
+        assertThatThrownBy(worker::revokeOne).isInstanceOf(IllegalStateException.class);
+        assertThat(state("select retries from apple_credentials where user_id=?",buyer)).isEqualTo("1");
+        db.update("update apple_credentials set revoke_after=now() where user_id=?",buyer);
+        assertThat(worker.revokeOne()).isTrue();
+        assertThat(state("select count(*) from apple_credentials where user_id=?",buyer)).isEqualTo("0");
+    }
+
+    @Test
+    void simultaneousOrderRequestsReturnOneReservation() throws Exception {
+        var input=new com.kant.cardhub.order.api.OrderController.SingleOrderRequest(listing,null,"Seoul test address");
+        var start=new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<UUID> request=()->{
+            start.await(10,java.util.concurrent.TimeUnit.SECONDS);
+            return orderApi.createSingle(buyer,input,"double-tap").data().id();
+        };
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first=pool.submit(request);
+            var second=pool.submit(request);
+            assertThat(first.get(20,java.util.concurrent.TimeUnit.SECONDS))
+                    .isEqualTo(second.get(20,java.util.concurrent.TimeUnit.SECONDS));
+        }
+        assertThat(state("select count(*) from orders where buyer_id=?",buyer)).isEqualTo("1");
+    }
+
+    @Test
+    void mobileOrderRetryDoesNotReserveAgainOrMixUpPaymentAttempts() {
+        var input = new com.kant.cardhub.order.api.OrderController.SingleOrderRequest(listing,null,"Seoul test address");
+        var order=orderApi.createSingle(buyer,input,"retry-1").data();
+        assertThat(orderApi.createSingle(buyer,input,"retry-1").data().id()).isEqualTo(order.id());
+        assertThatThrownBy(()->orderApi.createSingle(buyer,
+                new com.kant.cardhub.order.api.OrderController.SingleOrderRequest(listing,null,"changed address"),
+                "retry-1")).isInstanceOf(BusinessException.class);
+        var attempt=checkout.attempt(buyer,order.id()).data();
+        assertThat(checkout.attempt(buyer,order.id()).data()).isEqualTo(attempt);
+        checkout.requireMatchingAttempt(buyer,order.id(),attempt.idempotencyKey());
+        assertThatThrownBy(()->checkout.requireMatchingAttempt(seller,order.id(),attempt.idempotencyKey()))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(()->checkout.attempt(seller,order.id())).isInstanceOf(SecurityException.class);
+        orders.cancel(buyer,order.id());
+        assertThatThrownBy(()->checkout.attempt(buyer,order.id())).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void blockedShopIsHiddenOnlyForTheViewerAndCannotReceiveOrders() throws Exception {
+        var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
+                .apply(springSecurity()).build();
+        String shopPath="/api/v1/sellers/"+seller;
+        String bearer="Bearer "+authSessions.create(accounts.get(buyer),"web","127.0.0.1").accessToken();
+        shop.follow(buyer,seller);
+        members.block(buyer,seller);
+        members.block(buyer,seller);
+        assertThat(members.blocks(buyer,0).data()).hasSize(1);
+        mvc.perform(get(shopPath).header("Authorization",bearer)).andExpect(status().isNotFound());
+        mvc.perform(get(shopPath)).andExpect(status().isOk());
+        assertThatThrownBy(()->listings.detail(listing,buyer)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(()->draft(null)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(()->shop.follow(buyer,seller)).isInstanceOf(BusinessException.class);
+        members.unblock(buyer,seller);
+        mvc.perform(get(shopPath).header("Authorization",bearer)).andExpect(status().isOk());
+        var order=draft(null);
+        pay(order);
+        members.block(seller,buyer);
+        shipping.register(seller,order.getId(),"kr.cjlogistics","1"+System.nanoTime());
+        assertThat(state("select status from orders where id=?",order.getId())).isEqualTo("SHIPPED");
+    }
+
+    @Test
+    void pendingWithdrawalCanBeCancelledOrCompletedAfterTheOrderCloses() {
+        var order=draft(null);
+        assertThat(withdrawals.request(buyer).status()).isEqualTo("PENDING");
+        withdrawals.cancel(buyer);
+        assertThat(withdrawals.status(buyer).status()).isEqualTo("NONE");
+        withdrawals.request(buyer);
+        assertThatThrownBy(()->orders.createSingle(buyer,anotherListing(seller),null,"Seoul test address"))
+                .isInstanceOf(BusinessException.class);
+        orders.cancel(buyer,order.getId());
+        assertThat(withdrawals.completeOne()).isTrue();
+        assertThat(state("select status from users where id=?",buyer)).isEqualTo("WITHDRAWN");
+        assertThat(state("select count(*) from withdrawal_requests where user_id=?",buyer)).isEqualTo("0");
+    }
+
+    @Test
+    void oneTimeCodeUsesProofAndMobileSessionsAreIsolatedFromWebCookies() throws Exception {
+        var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
+                .apply(springSecurity()).build();
+        var verifier="a".repeat(64);
+        var code=com.kant.cardhub.auth.application.MobileGrants.random();
+        var state=com.kant.cardhub.auth.application.MobileGrants.random();
+        db.update("""
+            insert into mobile_grants(ticket_hash,platform,provider,challenge,client_state,code_hash,login_user,expires_at)
+            values(?,'IOS','google',?,?,?,?,now()+interval '1 minute')
+            """,com.kant.cardhub.auth.application.TokenHash.sha256(state),
+                com.kant.cardhub.auth.application.MobileGrants.challenge(verifier),state,
+                com.kant.cardhub.auth.application.TokenHash.sha256(code),buyer);
+        var body=json.writeValueAsString(java.util.Map.of("code",code,"state",state,"codeVerifier",verifier));
+        var path="/api/v1/auth/mobile/exchange";
+        mvc.perform(post(path).contentType("application/json").content(body.replace(verifier,"b".repeat(64))))
+                .andExpect(status().isUnauthorized());
+        var response=mvc.perform(post(path).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("Set-Cookie")).andReturn().getResponse();
+        mvc.perform(post(path).contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+        var tokens=json.readTree(response.getContentAsString()).path("data").path("tokens");
+        String bearer="Bearer "+tokens.path("accessToken").asString();
+        String refresh=tokens.path("refreshToken").asString();
+        assertThatThrownBy(()->authSessions.reissue(refresh,null,null)).isInstanceOf(BusinessException.class);
+        assertThat(releases.allowed("IOS","1")).isFalse();
+        mvc.perform(post("/api/v1/orders").header("Authorization",bearer).header("X-App-Build","1"))
+                .andExpect(status().isConflict());
+        UUID device=UUID.randomUUID();
+        String token="fake-device-"+device;
+        mvc.perform(put("/api/v1/users/me/devices/"+device).header("Authorization",bearer)
+                .contentType("application/json").content(json.writeValueAsString(java.util.Map.of("token",token))))
+                .andExpect(status().is2xxSuccessful());
+        assertThat(state("select ciphertext from push_devices where id=?",device)).doesNotContain(token);
+        var rotated=authSessions.refreshMobile(refresh,"changed network","127.0.0.2");
+        assertThatThrownBy(()->authSessions.refreshMobile(refresh,"changed again","127.0.0.3")).isInstanceOf(BusinessException.class);
+        db.update("""
+            insert into notifications(id,user_id,type,title,message,reference_type,reference_id,dedupe_key)
+            select gen_random_uuid(),?,kind,'private','private','ORDER',?,gen_random_uuid()::text
+            from (values ('PAYMENT_DONE'),('PRICE_ALERT')) x(kind)
+            """,buyer,listing);
+        assertThat(state("select count(*) from push_outbox where device_id=?",device)).isEqualTo("1");
+        var worker=new com.kant.cardhub.mobile.PushWorker(db,(value,data)->{
+            assertThat(value).isEqualTo(token);
+            assertThat(data).doesNotContainValue("private");
+            return com.kant.cardhub.mobile.PushGateway.Result.UNREGISTERED;
+        },cipher,null);
+        assertThat(worker.sendOne()).isTrue();
+        assertThat(state("select count(*) from push_devices where id=?",device)).isEqualTo("0");
+        authSessions.logoutMobile(rotated.refreshToken());
+        mvc.perform(get("/api/v1/users/me/sessions").header("Authorization",bearer)).andExpect(status().isUnauthorized());
+    }
+
     @Autowired JdbcTemplate db;
     @Autowired VerifiedPrices verified;
     @Autowired BidController bids;

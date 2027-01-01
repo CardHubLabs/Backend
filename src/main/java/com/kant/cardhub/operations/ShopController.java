@@ -21,6 +21,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class ShopController {
     private final JdbcTemplate db;
+    private final com.kant.cardhub.user.application.TradeAccess access;
     private final ActiveUserLock users;
     private final SellerService sellers;
     private final ObjectStoragePort storage;
@@ -62,7 +63,7 @@ public class ShopController {
               (select count(*) from shop_follows where seller_id=u.id)
             from users u join seller_profiles p on p.user_id=u.id
             join payout_accounts a on a.seller_id=u.id and a.retired_at is null
-            where u.id=? and u.status='ACTIVE' and p.verified_at is not null and a.verified_at is not null
+            where u.id=? and u.status='ACTIVE' and viewer_can_see(u.id) and p.verified_at is not null and a.verified_at is not null
             """,(r,n)->new Profile(seller,r.getString(1),r.getString(2),r.getBoolean(3),r.getString(4),
                 r.getBigDecimal(5)==null ? null : r.getDouble(5),r.getLong(6),r.getLong(7),r.getLong(8),r.getLong(9),r.getString(10),r.getLong(11),r.getLong(12),r.getLong(13),r.getLong(14)),seller)
             .stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.USER_NOT_FOUND));
@@ -76,7 +77,7 @@ public class ShopController {
         return ApiResponse.success(Page.of(db.query("""
             select u.id,u.nickname,u.shop_paused from users u join seller_profiles p on u.id=p.user_id
             join payout_accounts a on a.seller_id=u.id and a.retired_at is null
-            where u.status='ACTIVE' and p.verified_at is not null and a.verified_at is not null
+            where u.status='ACTIVE' and viewer_can_see(u.id) and p.verified_at is not null and a.verified_at is not null
               and strpos(lower(u.nickname),lower(?))>0 order by lower(u.nickname),u.id limit 21 offset ?
             """,(r,n)->new ShopHit(r.getObject(1,UUID.class),r.getString(2),r.getBoolean(3)),q.strip(),offset(page,20)),page,20));
     }
@@ -84,13 +85,16 @@ public class ShopController {
     public ApiResponse<List<ShopHit>> following(@CurrentUserId UUID user,@RequestParam(defaultValue="0") int page) {
         return ApiResponse.success(db.query("""
             select u.id,u.nickname,u.shop_paused from shop_follows f join users u on f.seller_id=u.id
-            where f.user_id=? and u.status='ACTIVE' order by f.created_at desc,u.id limit 50 offset ?
+            where f.user_id=? and u.status='ACTIVE' and viewer_can_see(u.id) order by f.created_at desc,u.id limit 50 offset ?
             """,(r,n)->new ShopHit(r.getObject(1,UUID.class),r.getString(2),r.getBoolean(3)),user,offset(page,50)));
     }
 
+    @Transactional
     @PostMapping("/sellers/{id}/follow")
     public ApiResponse<Void> follow(@CurrentUserId UUID user,@PathVariable UUID id) {
         if(user.equals(id)) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        users.requireActive(user);
+        access.requireOpen(user,id);
         profile(id);
         db.update("insert into shop_follows(user_id,seller_id) values (?,?) on conflict do nothing",user,id);
         return ApiResponse.empty();
@@ -129,6 +133,8 @@ public class ShopController {
     public ApiResponse<Profile> update(@CurrentUserId UUID user, @Valid @RequestBody Settings settings) {
         users.requireActive(user);
         sellers.requireReady(user);
+        com.kant.cardhub.common.security.PublicContent.check(settings.intro());
+        com.kant.cardhub.common.security.PublicContent.check(settings.pauseReason());
         boolean wasPaused=profile(user).paused();
         boolean paused = settings.paused()==null ? wasPaused : settings.paused();
         db.update("update users set shop_paused=? where id=?",paused,user);

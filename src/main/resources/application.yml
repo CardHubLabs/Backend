@@ -93,6 +93,8 @@ cardhub:
     enabled: "${TCGGRAPH_ENABLED:false}"
     key: "${TCGGRAPH_API_KEY:}"
     delay-ms: "${TCGGRAPH_DELAY_MS:30000}"
+  push:
+    enabled: "${CARDHUB_PUSH_ENABLED:false}"
   worker:
     enabled: "${CARDHUB_WORKER_ENABLED:false}"
     batch-size: "${CARDHUB_WORKER_BATCH_SIZE:20}"
