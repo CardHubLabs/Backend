@@ -65,7 +65,7 @@ console.log("Review API, policy, unsigned webhook, OAuth redirect and Next.js OK
 NODE
 for i in {1..30}; do
   ok=$(docker exec -i "$name-db" psql -U foil_app -d foil_review -v since=epoch -At -v ON_ERROR_STOP=1 <"$(dirname "$0")/worker-ready.sql")
-  if [[ $ok == 4 ]]; then
+  if [[ $ok == ready ]]; then
     echo 'Review worker heartbeat OK'
     docker exec -i "$name-db" psql -X -U foil_app -d foil_review <"$(dirname "$0")/review-check.sql" >/dev/null
     exit 0

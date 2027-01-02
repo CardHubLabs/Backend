@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation=Propagation.MANDATORY)
 public class TradeAccess {
     private final JdbcTemplate db;
+    private final TradeEligibility eligibility;
 
     public void lockPair(UUID a, UUID b) {
         String pair = a.compareTo(b)<0 ? a+":"+b : b+":"+a;
@@ -21,6 +22,12 @@ public class TradeAccess {
     }
 
     public void requireOpen(UUID buyer, UUID seller) {
+        requireContact(buyer,seller);
+        eligibility.require(buyer,false);
+        eligibility.require(seller,true);
+    }
+
+    public void requireContact(UUID buyer, UUID seller) {
         lockPair(buyer,seller);
         if (Boolean.TRUE.equals(db.queryForObject("""
                 select members_blocked(?,?) or exists(select from withdrawal_requests where user_id in (?,?))
@@ -29,7 +36,6 @@ public class TradeAccess {
     }
 
     public void requireOpen(UUID user) {
-        if (Boolean.TRUE.equals(db.queryForObject("select exists(select from withdrawal_requests where user_id=?)",Boolean.class,user)))
-            throw new BusinessException(ErrorCode.CONFLICT,"탈퇴 신청을 취소한 후 새 거래를 시작할 수 있습니다.");
+        eligibility.require(user,false);
     }
 }

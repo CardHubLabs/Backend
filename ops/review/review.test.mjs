@@ -10,7 +10,7 @@ import { gate, issue, examiner, revoke } from "./gate.mjs";
 function fixture() {
   const c = structuredClone(template);
   for(const name of Object.keys(c)) if (c[name]==="") c[name] = "dummy-" + name;
-  return { ...c, REVIEW_HOST:"preview.foil.invalidkr", SUPPORT_EMAIL:"qa@foil.invalidkr",
+  return { ...c, PSA_API_TOKEN:"",FOIL_AD_PLATFORMS:"",FOIL_AD_CONTACT:"",REVIEW_HOST:"preview.foil.invalidkr", SUPPORT_EMAIL:"qa@foil.invalidkr",
     DB_PASSWORD:"test-only-password-for-check", JWT_SECRET:"local-only-".repeat(4),
     TOSS_CLIENT_KEY:"test_ck_localtestvalue", TOSS_SECRET_KEY:"test_sk_onlylocalvalue", TOSS_SECURITY_KEY:"a".repeat(64),
     KMS_KEY_ID:"arn:aws:kms:ap-northeast-2:000000000000:key/00000000-0000-0000-0000-000000000000",
@@ -83,12 +83,15 @@ test("gate requires an unexpired one-use invite, same origin and revocable cooki
 test("compose resolves with only the TLS listener published", {skip:process.env.CHECK_COMPOSE!=="1"},t=>{
   const dir=mkdtempSync(join(tmpdir(),"foil-compose-"));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  for(const [name,data] of Object.entries(render(fixture()))) writeFileSync(join(dir,name),data);
+  for(const [name,data] of Object.entries(render({...fixture(),PSA_API_TOKEN:"sample-only-token"}))) writeFileSync(join(dir,name),data);
   const compose=JSON.parse(execFileSync("docker",["compose","--env-file",join(dir,"public.env"),"--profile","migration","config","--format","json"],{
     cwd:new URL(".",import.meta.url),env:{...process.env,CONFIG_DIR:dir,RELEASE:"localcheck"},encoding:"utf8"}));
   const s=compose.services;
   assert.deepEqual(Object.values(s).flatMap(service=>service.ports??[]).map(p=>String(p.published)),["443"]);
   assert.equal(s.api.environment.SPRING_PROFILES_ACTIVE,"review,oauth");
+  assert.equal(s.api.environment.PSA_LOOKUP_ENABLED,"true");
+  assert.equal(s.worker.environment.PSA_API_TOKEN,"sample-only-token");
+  assert.doesNotMatch(JSON.stringify([s.api,s.frontend,s.edge,s.migrate]),/sample-only-token/);
   assert.equal(s.worker.environment.CARDHUB_WORKER_ENABLED,"true");
   assert.equal(s.migrate.environment.CARDHUB_MIGRATE_ONLY,"true");
   assert.equal(s.api.environment.TOSS_SECRET_KEY,fixture().TOSS_SECRET_KEY);

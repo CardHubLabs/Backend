@@ -17,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
 public class BusinessSellerController {
+    private final CheckoutPolicy checkout;
     private final SellerService sellers;
     private final SensitiveDataCipher cipher;
     private final JdbcTemplate db;
@@ -42,6 +43,7 @@ public class BusinessSellerController {
     @PostMapping("/sellers/business-applications")
     @Transactional
     public ApiResponse<SellerService.Profile> submit(@CurrentUserId UUID user,@RequestBody @Valid Application request) {
+        checkout.requireBusiness();
         var profile=sellers.apply(user,new SellerService.Application("SOLE_TRADER",request.contactPhone(),request.contactEmail()));
         var info=cipher.encrypt(mapper.writeValueAsString(request.business()));
         var proof=cipher.encrypt(mapper.writeValueAsString(List.of(request.registrationProofRef(),request.ownerProofRef())));
@@ -73,6 +75,7 @@ public class BusinessSellerController {
     public ApiResponse<SellerService.Profile> approve(@CurrentUserId UUID actor,@PathVariable UUID id,
                                                       @RequestBody @Valid Decision input) {
         if(actor.equals(id)) throw new BusinessException(ErrorCode.FORBIDDEN);
+        checkout.requireBusiness();
         MarketAudit.changed(db.update("""
             update business_applications set checked_by=?,checked_at=now(),checked_account=?
             where verification_id=? and seller_id=?

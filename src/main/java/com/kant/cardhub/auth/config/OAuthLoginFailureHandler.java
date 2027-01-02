@@ -14,6 +14,8 @@ import java.io.IOException;
 class OAuthLoginFailureHandler implements AuthenticationFailureHandler {
 
     private final OAuthLoginRedirect redirect;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.kant.cardhub.auth.application.MobileGrants grants;
 
     OAuthLoginFailureHandler(OAuthLoginRedirect redirect) {
         this.redirect = redirect;
@@ -27,8 +29,9 @@ class OAuthLoginFailureHandler implements AuthenticationFailureHandler {
     ) throws IOException {
         boolean accessDenied = exception instanceof OAuth2AuthenticationException oauth
                 && OAuth2ErrorCodes.ACCESS_DENIED.equals(oauth.getError().getErrorCode());
-        redirect.failure(request, response, accessDenied
-                ? OAuthLoginRedirect.Error.ACCESS_DENIED
-                : OAuthLoginRedirect.Error.OAUTH_FAILED);
+        var handoff=MobileAuthorizationResolver.failedHandoff(request);
+        var error=accessDenied ? OAuthLoginRedirect.Error.ACCESS_DENIED : OAuthLoginRedirect.Error.OAUTH_FAILED;
+        if (handoff==null) redirect.failure(request,response,error);
+        else redirect.mobileFailure(request,response,error,grants,handoff.ticket(),handoff.provider());
     }
 }

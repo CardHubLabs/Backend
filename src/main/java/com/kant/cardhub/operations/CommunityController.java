@@ -29,11 +29,13 @@ public class CommunityController {
     private final ReviewMode mode;
 
     public record SellingPolicy(int feeBps,boolean feeWaived,String feeWaivedUntil,Integer reviewBusinessDays,
-                                boolean checkoutEnabled,boolean testMode) {}
+                                boolean checkoutEnabled,boolean testMode,boolean businessEnabled,
+                                boolean identityRequired,boolean consentRequired,java.util.List<String> checkoutBlockers) {}
     @GetMapping("/selling-policy")
     public ApiResponse<SellingPolicy> policy() {
         return ApiResponse.success(new SellingPolicy(orders.feesWaived()?0:500,orders.feesWaived(),
-                waiverEnd.isBlank()?null:waiverEnd,estimatedDays<=0?null:estimatedDays,!checkout.blocked(),mode.active()));
+                waiverEnd.isBlank()?null:waiverEnd,estimatedDays<=0?null:estimatedDays,!checkout.blocked(),mode.active(),
+                checkout.businessEnabled(),checkout.identityRequired(),checkout.consentRequired(),checkout.blockers()));
     }
 
     public record Settings(boolean offersEnabled,@Min(500) long minOfferPrice,@Min(0) long version) {}

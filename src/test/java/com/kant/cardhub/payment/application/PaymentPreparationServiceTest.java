@@ -114,9 +114,14 @@ class PaymentPreparationServiceTest {
             PaymentRepository paymentRepository,
             OrderRepository orderRepository
     ) {
+        var eligibility = org.mockito.Mockito.mock(com.kant.cardhub.user.application.TradeEligibility.class);
+        var allowed = org.mockito.Mockito.mock(com.kant.cardhub.user.application.TradeEligibility.Status.class);
+        org.mockito.Mockito.when(allowed.eligible()).thenReturn(true);
+        org.mockito.Mockito.when(eligibility.status(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(allowed);
         return new PaymentPreparationService(
                 paymentRepository, orderRepository, Clock.fixed(NOW, ZoneOffset.UTC),
-                new com.kant.cardhub.operations.CheckoutPolicy(true,true,true,true));
+                new com.kant.cardhub.operations.CheckoutPolicy(true,true,true,true),eligibility);
     }
 
     private PaymentCommand command(Order order, String idempotencyKey, long amount) {

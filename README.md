@@ -1,5 +1,11 @@
 # CardHub Backend
 
+### 개인 판매 웹 출시 준비와 홈 광고 · V066–V068
+
+[백엔드 변경과 출시 전 점검](docs/backend-changes-v066-v068.md) · [프론트엔드 연동 작업](docs/frontend-integration-v066-v068.md) · [광고 운영 안내](docs/advertising.md)
+
+운영 결제와 광고 노출은 기본적으로 닫혀 있습니다. 본인확인은 로컬에서 시험할 수 있습니다. 실인증 제공자 연동과 운영 승인이 필요합니다.
+
 ### 웹·iOS·Android 연동과 배포 준비 · V060–V065
 
 [화면별 작업과 API 변경](docs/mobile-api-integration.md) · [로그인·기기 관리](docs/mobile-auth.md) · [주문·결제 복구](docs/mobile-payment.md) · [푸시](docs/mobile-push.md) · [스토어 심사](docs/mobile-store-review.md) · [운영 배포와 복구](docs/production-deployment.md)

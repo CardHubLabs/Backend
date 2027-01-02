@@ -22,7 +22,7 @@ unset token
 [[ -s /etc/foil/rds.pem ]]
 install -d -m 700 /run/foil-production /var/lib/foil-production
 CONFIG_DIR=$(mktemp -d /run/foil-production/deploy.XXXXXXXX)
-trap 'rm -f -- "$CONFIG_DIR"/{app,db,public}.env "$CONFIG_DIR/db.pgpass"; rmdir -- "$CONFIG_DIR"' EXIT
+trap 'rm -f -- "$CONFIG_DIR"/{app,db,public,worker}.env "$CONFIG_DIR/db.pgpass"; rmdir -- "$CONFIG_DIR"' EXIT
 aws secretsmanager get-secret-value --region ap-northeast-2 --secret-id "$PRODUCTION_SECRET" \
     --query SecretString --output text | node check.mjs "$CONFIG_DIR" "$action"
 host=$(sed -n 's/^PUBLIC_HOST=//p' "$CONFIG_DIR/public.env")
@@ -35,9 +35,15 @@ query() {
   env -i PATH="$PATH" PGSSLMODE=verify-full PGSSLROOTCERT=/etc/foil/rds.pem PGPASSFILE="$CONFIG_DIR/db.pgpass" \
     PGCONNECT_TIMEOUT=5 psql -h "$(cut -d: -f1 "$CONFIG_DIR/db.pgpass")" -U foil_app -d foil_prod -w -X -qAt -v ON_ERROR_STOP=1 "$@"
 }
+flag() { grep -qx "$1=true" "$CONFIG_DIR/app.env"; }
+push=false
+if flag CARDHUB_PUSH_ENABLED; then push=true; fi
+links=()
+if flag CARDHUB_IOS_ENABLED; then links+=(apple-app-site-association); fi
+if flag CARDHUB_ANDROID_ENABLED; then links+=(assetlinks.json); fi
 query -c 'select current_database()' | grep -qx foil_prod
 if [[ $action == monitor ]]; then
-  alerts=$(query -f monitor.sql)
+  alerts=$(query -v push="$push" -f monitor.sql)
   if [[ -n $alerts ]]; then printf '%s\n' "$alerts"; exit 1; fi
   exit 0
 fi
@@ -45,7 +51,7 @@ compose --profile migration config --quiet
 test -s "/etc/letsencrypt/live/$host/privkey.pem"
 openssl x509 -in "/etc/letsencrypt/live/$host/fullchain.pem" -checkend 86400 -noout
 openssl x509 -in "/etc/letsencrypt/live/$host/fullchain.pem" -checkhost "$host" -noout | grep -q 'does match'
-for file in assetlinks.json apple-app-site-association; do test -s "/etc/foil/production-links/$file"; done
+for file in "${links[@]}"; do test -s "/etc/foil/production-links/$file"; done
 if grep -qx CARDHUB_PUSH_ENABLED=true "$CONFIG_DIR/app.env"; then
   test -s /etc/foil/production-push/service-account.json
 fi
@@ -60,7 +66,8 @@ if [[ $action == open ]]; then
     node --input-type=module -e '
       import {readFileSync} from "node:fs";
       const {data}=JSON.parse(readFileSync(0,"utf8"));
-      if(data.checkoutEnabled!==false || data.testMode!==false) process.exit(1);
+      if(data.checkoutEnabled!==false || data.testMode!==false || !Array.isArray(data.checkoutBlockers)
+          || data.checkoutBlockers.includes("IDENTITY_UNAVAILABLE")) process.exit(1);
     '
   node --input-type=module - "$CONFIG_DIR/app.env" <<'NODE'
 import {readFileSync} from 'node:fs';
@@ -75,7 +82,9 @@ compose --profile migration pull
 compose stop edge worker api frontend
 trap 'compose stop edge || true' ERR
 if [[ $action == deploy ]]; then compose --profile migration run --rm --no-deps migrate; fi
-query -c "select max(version::int) from flyway_schema_history where success" | grep -qx 65
+schema=$(cat schema-version)
+[[ $schema =~ ^[0-9]+$ ]]
+query -c "select max(version::int) from flyway_schema_history where success" | grep -qx "$schema"
 start=$(query -c 'select now()')
 compose up -d --force-recreate --no-deps api worker frontend
 ok=false
@@ -95,20 +104,25 @@ for attempt in {1..60}; do
 done
 [[ $ok == true ]]
 for attempt in {1..30}; do
-  jobs=$(query -v since="$start" -f ../review/worker-ready.sql)
-  [[ $jobs == 4 ]] && break
+  jobs=$(query -v push="$push" -v since="$start" -f ../review/worker-ready.sql)
+  [[ $jobs == ready ]] && break
   sleep 3
 done
-[[ $jobs == 4 ]]
+[[ $jobs == ready ]]
 compose ps --status running --services | grep -qx worker
 if [[ $action == open ]]; then
-  [[ -z $(query -f ../reconcile.sql) ]]
-  [[ -z $(query -f monitor.sql) ]]
-  query -c "select count(*) from app_releases where features_enabled and not maintenance" | grep -qx 2
+  reconciliation=$(query -f ../reconcile.sql)
+  alarms=$(query -v push="$push" -f monitor.sql)
+  [[ -z $reconciliation && -z $alarms ]]
+  for platform in IOS ANDROID; do
+    if flag "CARDHUB_${platform}_ENABLED"; then
+      query -c "select count(*) from app_releases where platform='$platform' and features_enabled and not maintenance" | grep -qx 1
+    fi
+  done
 fi
 compose run --rm --no-deps edge nginx -t
 compose up -d --force-recreate --no-deps edge
-for file in assetlinks.json apple-app-site-association; do
+for file in "${links[@]}"; do
   curl -fsS --retry 5 --retry-connrefused --max-time 10 --resolve "$host:443:127.0.0.1" \
     "https://$host/.well-known/$file" | cmp - "/etc/foil/production-links/$file"
 done

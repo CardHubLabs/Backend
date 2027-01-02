@@ -1,5 +1,7 @@
 # 앱 로그인과 기기 관리
 
+유효한 앱 인증 도중 취소되면 등록된 서비스의 `/app/login?error=access_denied&state=…`로 돌아온다. 다른 실패는 `oauth_failed`다. 앱은 state를 먼저 확인하고 오류 응답에서 토큰 교환을 시도하지 않는다. 세션과 state가 일치하지 않거나 기한이 지나면 앱 링크를 발급하지 않는다. [화면별 처리](frontend-integration-v066-v068.md)를 참고한다.
+
 모든 상대 경로의 기준은 `/api/v1`이다. 웹은 기존 HttpOnly 갱신 쿠키와 CSRF를 사용한다. 앱은 시스템 브라우저를 사용하고 앱 전용 응답에서 받은 갱신 토큰을 안전한 기기 저장소에 보관한다. [네이티브 앱 OAuth 권고](https://datatracker.ietf.org/doc/html/rfc8252)를 참고한다.
 
 ## 앱에서 로그인하기

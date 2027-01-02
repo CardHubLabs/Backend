@@ -46,6 +46,11 @@ services:
       CARDHUB_WORKER_ENABLED: "false"
   worker:
     <<: *runtime
+    env_file:
+      - path: ${CONFIG_DIR:?}/app.env
+        format: raw
+      - path: ${CONFIG_DIR:?}/worker.env
+        format: raw
     environment:
       <<: *app
       CARDHUB_WORKER_ENABLED: "true"

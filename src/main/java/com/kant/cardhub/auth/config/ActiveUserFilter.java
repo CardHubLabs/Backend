@@ -117,7 +117,7 @@ public class ActiveUserFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         if (method.equals("POST") && path.equals("/api/v1/events")) return false;
         if (method.equals("POST") && path.matches("/api/v1/catalog/cards/[0-9a-fA-F-]{36}/prepare")) return false;
-        if (path.matches("/api/v1/users/me/(withdrawal-request|sessions/.+)")) return false;
+        if (path.matches("/api/v1/users/me/(withdrawal-request|consents|sessions/.+)")) return false;
         return !path.equals("/api/v1/users/me") && !path.startsWith("/api/v1/auth/");
     }
 

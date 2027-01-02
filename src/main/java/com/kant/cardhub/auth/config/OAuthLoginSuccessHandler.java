@@ -47,9 +47,10 @@ public class OAuthLoginSuccessHandler implements AuthenticationSuccessHandler {
     ) throws IOException, ServletException {
         OAuth2AuthenticationToken oauth = (OAuth2AuthenticationToken) authentication;
         AuthTokens tokens;
+        String provider=oauth.getAuthorizedClientRegistrationId();
+        String ticket=null;
         try {
-            String provider=oauth.getAuthorizedClientRegistrationId();
-            String ticket=MobileAuthorizationResolver.ticket(request,provider);
+            ticket=MobileAuthorizationResolver.ticket(request,provider);
             if(ticket!=null) {
                 var grant=grants.authorized(ticket,provider,oauth.getPrincipal(),null);
                 request.getSession().invalidate();
@@ -65,10 +66,10 @@ public class OAuthLoginSuccessHandler implements AuthenticationSuccessHandler {
                     || exception.errorCode() == ErrorCode.USER_NOT_FOUND
                     ? OAuthLoginRedirect.Error.ACCOUNT_UNAVAILABLE
                     : OAuthLoginRedirect.Error.OAUTH_FAILED;
-            redirect.failure(request, response, error);
+            redirect.mobileFailure(request,response,error,grants,ticket,provider);
             return;
         } catch (RuntimeException exception) {
-            redirect.failure(request, response, OAuthLoginRedirect.Error.OAUTH_FAILED);
+            redirect.mobileFailure(request,response,OAuthLoginRedirect.Error.OAUTH_FAILED,grants,ticket,provider);
             return;
         }
         authCookieService.write(response, tokens.refreshToken());

@@ -1,6 +1,13 @@
 -- Empty result means no outstanding alarms. No identifiers or private values are returned.
-SELECT 'worker_stale_or_failed',count(*) FROM worker_health
- WHERE failed>0 OR last_ran_at<now()-expected_seconds*interval '1 second' HAVING count(*)>0
+\if :{?push}
+\else
+\set push false
+\endif
+SELECT 'worker_stale_or_failed',count(*) FROM required_worker_health
+ WHERE (name<>'device-push' OR :'push'::boolean) AND (failed>0 OR stale) HAVING count(*)>0
+UNION ALL SELECT 'scheduled_reconciliation_failed',count(*) FROM worker_health
+ WHERE name IN ('pg-backfill','pg-yesterday') AND
+       (failed>0 OR last_ran_at IS NULL OR last_ran_at<now()-3*expected_seconds*interval '1 second') HAVING count(*)>0
 UNION ALL SELECT 'push_overdue',count(*) FROM push_outbox
  WHERE status='READY' AND created_at<now()-interval '20 minutes' HAVING count(*)>0
 UNION ALL SELECT 'push_failed',count(*) FROM push_outbox

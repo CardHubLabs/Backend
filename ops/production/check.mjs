@@ -4,14 +4,25 @@ import {isIPv4} from 'node:net';
 import {pathToFileURL} from 'node:url';
 import {createPrivateKey} from 'node:crypto';
 
+import {apiOptions,optionalKeys,validateOptions} from '../optional-services.mjs';
 export const template=JSON.parse(readFileSync(new URL('config.example.json',import.meta.url)));
 export function render(c,open=false) {
   const requireField=(value,key)=>{ if(!value) throw Error(key); };
   requireField(c && Object.keys(c).every(k=>Object.hasOwn(template,k)),'unexpected field');
+  const required = new Set(['CARDHUB_PG_APPROVED','CARDHUB_MANUAL_SETTLEMENT_APPROVED',
+    'CARDHUB_OFFERS_VERIFIED','CARDHUB_AGE_POLICY_VERIFIED','CARDHUB_IDENTITY_VERIFIED']);
+  if (c.CARDHUB_BUSINESS_ENABLED)
+    for (const key of ['CARDHUB_BUSINESS_POLICY_VERIFIED','CARDHUB_PARTIAL_REFUND_VERIFIED',
+        'CARDHUB_RETURN_CALENDAR_VERIFIED']) required.add(key);
+  const apple = c.CARDHUB_IOS_ENABLED || Object.keys(c).some(k=>k.startsWith('APPLE_') && c[k]);
+  const errors=validateOptions(c);
+  requireField(!errors.length,errors[0]);
   for(const [k,base] of Object.entries(template)) {
+    if (optionalKeys.includes(k) || (k.startsWith('APPLE_') && !apple)
+        || (k==='FCM_PROJECT_ID' && !c.CARDHUB_PUSH_ENABLED && !c[k])) continue;
     const v=c[k];
     if(typeof base==='boolean') {
-      requireField(typeof v==='boolean' && (!open || v===true),k);
+      requireField(typeof v==='boolean' && (!open || !required.has(k) || v===true),k);
     } else requireField(typeof v==='string' && !!v.trim() && v.trim()===v &&
       !/[\x00-\x1f\x7f]|example\.|\.invalid\b|localhost|change[-_]?me|placeholder/i.test(v),k);
   }
@@ -24,22 +35,24 @@ export function render(c,open=false) {
   requireField(c.DB_PASSWORD!==c.MIGRATION_PASSWORD && Math.min(c.DB_PASSWORD.length,c.MIGRATION_PASSWORD.length)>=20,'DB credentials');
   requireField(c.JWT_SECRET.length>=32,'JWT_SECRET');
   requireField(/^live_sk_[a-zA-Z0-9_-]{12,}$/.test(c.TOSS_SECRET_KEY) && /^[a-fA-F0-9]{64}$/.test(c.TOSS_SECURITY_KEY),'TOSS');
-  requireField(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(c.FCM_PROJECT_ID),'FCM_PROJECT_ID');
-  requireField(/^[A-Z0-9]{10}$/.test(c.APPLE_TEAM_ID) && /^[A-Z0-9]{10}$/.test(c.APPLE_KEY_ID) &&
-      /^[A-Za-z0-9.-]+$/.test(c.APPLE_CLIENT_ID),'Apple identifiers');
-  let ec;
-  try { ec=createPrivateKey({key:Buffer.from(c.APPLE_PRIVATE_KEY_BASE64,'base64'),format:'der',type:'pkcs8'}); }
-  catch { throw Error('APPLE_PRIVATE_KEY_BASE64'); }
-  requireField(ec.asymmetricKeyDetails?.namedCurve==='prime256v1','Apple signing curve');
-
-  const {PUBLIC_HOST,CDN_DOMAIN,ADMIN_CIDR,RDS_ENDPOINT,MIGRATION_PASSWORD,...app}=c;
+  if(c.FCM_PROJECT_ID || c.CARDHUB_PUSH_ENABLED) requireField(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(c.FCM_PROJECT_ID),'FCM_PROJECT_ID');
+  if (apple) {
+    requireField(/^[A-Z0-9]{10}$/.test(c.APPLE_TEAM_ID) && /^[A-Z0-9]{10}$/.test(c.APPLE_KEY_ID) &&
+        /^[A-Za-z0-9.-]+$/.test(c.APPLE_CLIENT_ID),'Apple identifiers');
+    let ec;
+    try { ec=createPrivateKey({key:Buffer.from(c.APPLE_PRIVATE_KEY_BASE64,'base64'),format:'der',type:'pkcs8'}); }
+    catch { throw Error('APPLE_PRIVATE_KEY_BASE64'); }
+    requireField(ec.asymmetricKeyDetails?.namedCurve==='prime256v1','Apple signing curve');
+  }
+  const {PUBLIC_HOST,CDN_DOMAIN,ADMIN_CIDR,RDS_ENDPOINT,MIGRATION_PASSWORD,PSA_API_TOKEN,...app}=c;
   const origin='https://'+PUBLIC_HOST;
   const DB_URL='jdbc:postgresql://'+RDS_ENDPOINT+':5432/foil_prod?sslmode=verify-full&sslrootcert=/etc/rds.pem';
   const lines=values=>Object.entries(values).map(([k,v])=>k+'='+v+'\n').join('');
   return {
     'public.env':lines({PUBLIC_HOST,CDN_DOMAIN,ADMIN_CIDR}),
     'db.env':lines({DB_URL,DB_USERNAME:'foil_migrator',DB_PASSWORD:MIGRATION_PASSWORD}),
-    'app.env':lines({...app,DB_URL,DB_USERNAME:'foil_app',CORS_ALLOWED_ORIGINS:origin,
+    'worker.env':lines({PSA_API_TOKEN:PSA_API_TOKEN||''}),
+    'app.env':lines({...app,...apiOptions(c),DB_URL,DB_USERNAME:'foil_app',CORS_ALLOWED_ORIGINS:origin,
       OAUTH_SUCCESS_URL:origin+'/auth/callback',CLOUDFRONT_BASE_URL:origin+'/media',
       CARDHUB_CHECKOUT_ENABLED:open,GOOGLE_APPLICATION_CREDENTIALS:'/etc/foil/push/service-account.json'}),
     'db.pgpass':RDS_ENDPOINT+':5432:foil_prod:foil_app:'+c.DB_PASSWORD.replace(/[\\:]/g,'\\$&')+'\n'

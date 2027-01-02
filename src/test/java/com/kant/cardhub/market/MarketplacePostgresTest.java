@@ -595,7 +595,7 @@ class MarketplacePostgresTest {
 
     private UUID user() {
         UUID id=UUID.randomUUID();
-        jdbc.update("insert into users(id,nickname,role,status,created_at,updated_at) values(?,?,'USER','ACTIVE',now(),now())",
+        jdbc.update("insert into users(id,nickname,role,status,birth_date,terms_agreed_at,created_at,updated_at) values(?,?,'USER','ACTIVE',date '1990-01-01',now(),now(),now())",
             id,"user-"+id.toString().substring(0,8));
         com.kant.cardhub.SellerFixture.verified(jdbc,id);
         return id;
