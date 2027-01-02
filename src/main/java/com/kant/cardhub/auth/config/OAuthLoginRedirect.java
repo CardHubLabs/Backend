@@ -45,6 +45,25 @@ class OAuthLoginRedirect {
         response.sendRedirect(url);
     }
 
+    void mobileFailure(HttpServletRequest request,HttpServletResponse response,Error error,
+                       com.kant.cardhub.auth.application.MobileGrants grants,String ticket,String provider)
+            throws IOException {
+        if (ticket!=null) {
+            try {
+                String url=grants.failed(ticket,provider,error==Error.ACCESS_DENIED);
+                if (url!=null) {
+                    clearTemporaryAuthentication(request);
+                    response.setHeader("Cache-Control","no-store");
+                    response.sendRedirect(url);
+                    return;
+                }
+            } catch (org.springframework.dao.DataAccessException unavailable) {
+                // A missing or unverifiable grant must never produce a client deep link.
+            }
+        }
+        failure(request,response,error);
+    }
+
     private void clearTemporaryAuthentication(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
         if (session != null) {

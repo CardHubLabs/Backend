@@ -37,10 +37,13 @@ public class SecurityConfiguration {
     @Bean
     @org.springframework.core.annotation.Order(1)
     SecurityFilterChain eventIngestion(HttpSecurity http) throws Exception {
-        return http.securityMatcher("/api/v1/events")
+        return http.securityMatcher("/api/v1/events", "/api/v1/ads/**")
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(c -> c.disable()).cors(Customizer.withDefaults())
-                .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.POST,"/api/v1/events").permitAll()
+                .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.POST,
+                                "/api/v1/events", "/api/v1/ads/impressions", "/api/v1/ads/clicks").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/ads/home", "/api/v1/ads/contact",
+                                "/api/v1/ads/creatives/*").permitAll()
                         .anyRequest().denyAll()).build();
     }
 
@@ -131,7 +134,8 @@ public class SecurityConfiguration {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(properties.origins());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "X-XSRF-TOKEN", "X-Trace-Id", "Idempotency-Key"));
+        configuration.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "X-XSRF-TOKEN", "X-Trace-Id", "Idempotency-Key",
+                "X-Access-Reason", "X-App-Build"));
         configuration.setExposedHeaders(List.of("X-Trace-Id"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(Duration.ofHours(1));

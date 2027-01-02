@@ -42,6 +42,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
                           where o.seller_id=:userId and x.recovery_due>0 and x.recovered_at is null)
                 or exists(select 1 from support_tickets t left join orders o on t.order_id=o.id
                           where t.status='OPEN' and (t.user_id=:userId or o.seller_id=:userId))
+                or exists(select 1 from orders o join business_orders b on b.order_id=o.id
+                          where (o.buyer_id=:userId or o.seller_id=:userId) and o.status='CONFIRMED'
+                            and (b.withdraw_until is null or b.withdraw_until>now()))
+                or exists(select 1 from orders o join order_returns r on r.order_id=o.id
+                          where (o.buyer_id=:userId or o.seller_id=:userId)
+                            and r.status in ('REQUESTED','APPROVED','SHIPPED','DISPUTED'))
+                or exists(select 1 from orders o join item_refunds x on x.order_id=o.id
+                          where (o.buyer_id=:userId or o.seller_id=:userId)
+                            and x.state in ('REQUESTED','PROCESSING','UNKNOWN'))
                 or exists(select 1 from orders
              where (buyer_id = :userId or seller_id = :userId)
                and status in ('PAYMENT_PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'REFUND_REQUESTED'))

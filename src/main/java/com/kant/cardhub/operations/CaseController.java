@@ -136,8 +136,9 @@ public class CaseController {
             db.queryForList("""
                 select id,owner_id,content_type,created_at,
                     case when owner_id=? then 'REQUESTER' when owner_id=? then 'SELLER' else 'ADMIN' end as owner_role
-                from support_evidence where ticket_id=? order by created_at,id
-                """,t.owner(),t.seller(),id),
+                from support_evidence where ticket_id=? and purged_at is null and (owner_id=? or ?)
+                order by created_at,id
+                """,t.owner(),t.seller(),id,actor,t.admin()),
             db.queryForList("""
                 select r.*, exists(select 1 from item_refunds x where x.ticket_id=r.ticket_id) as item_refund
                 from order_returns r where r.ticket_id=?
@@ -172,6 +173,8 @@ public class CaseController {
         String type=request.getContentType().split(";")[0];
         if (content.length>MAX_BYTES || !validImage(type,content))
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,"5MB 이하의 JPEG 또는 PNG 사진을 제출해 주세요.");
+        content=com.kant.cardhub.storage.application.PublicPhoto.sanitize(type,content);
+        if (content.length>MAX_BYTES) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         var t=ticket(actor,id,true);
         if (db.queryForObject("select count(*) from support_evidence where ticket_id=? and owner_id=?",Integer.class,id,actor)>=10)
             throw new BusinessException(ErrorCode.CONFLICT,"사건당 사진은 1인 10장까지 제출할 수 있습니다.");
@@ -184,12 +187,21 @@ public class CaseController {
 
 
     @GetMapping("/support/{id}/evidence/{file}")
-    public ResponseEntity<byte[]> download(@CurrentUserId UUID actor,@PathVariable UUID id,@PathVariable UUID file) {
+    @Transactional
+    public ResponseEntity<byte[]> download(@CurrentUserId UUID actor,@PathVariable UUID id,@PathVariable UUID file,
+                                            @RequestHeader(value="X-Access-Reason",required=false) String reason) {
         var t=ticket(actor,id,false);
-        if (t.admin()) audit.record(actor,"EVIDENCE_READ",file,null);
-        return db.query("select content_type,content from support_evidence where id=? and ticket_id=?",
-                (r,n)->ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                    .contentType(MediaType.parseMediaType(r.getString(1))).body(r.getBytes(2)),file,id)
+        if (t.admin()) {
+            audit.record(actor,"EVIDENCE_READ",file,MarketAudit.accessReason(reason));
+        }
+        return db.query("""
+                select content_type,content from support_evidence
+                where id=? and ticket_id=? and purged_at is null and (owner_id=? or ?)
+                """,(r,n)->ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .header("X-Content-Type-Options","nosniff")
+                    .contentType(MediaType.parseMediaType(r.getString(1)))
+                    .body(com.kant.cardhub.storage.application.PublicPhoto.sanitize(r.getString(1),r.getBytes(2))),
+                    file,id,actor,t.admin())
                 .stream().findFirst().orElseThrow(()->new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
@@ -301,7 +313,7 @@ public class CaseController {
         var t=ticket(actor,id,true);
         MarketAudit.changed(db.update("""
             insert into return_actions(id,ticket_id,actor_id,action,reason,evidence_id)
-            select ?,ticket_id,?,?,?,id from support_evidence where id=? and ticket_id=?
+            select ?,ticket_id,?,?,?,id from support_evidence where id=? and ticket_id=? and purged_at is null
             """,UUID.randomUUID(),actor,action,input.reason(),input.evidenceId(),id));
         audit.record(actor,action,id,input.reason());
         return t;

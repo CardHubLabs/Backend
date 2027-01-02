@@ -19,6 +19,10 @@
   "TOSS_SECRET_KEY": "",
   "TOSS_SECURITY_KEY": "",
   "TEST_CHECKOUT": false,
+  "PSA_API_TOKEN": "",
+  "FOIL_AD_PLATFORMS": "",
+  "FOIL_AD_CONTACT": "",
+  "FOIL_EVIDENCE_RETENTION_DAYS": "0",
   "OPERATOR": {
     "name": "",
     "owner": "",

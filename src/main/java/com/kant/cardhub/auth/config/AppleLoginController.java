@@ -41,8 +41,15 @@ public class AppleLoginController {
     public void callback(@RequestParam(required=false) String state,@RequestParam(required=false) String code,
                          HttpServletRequest request,HttpServletResponse response) throws IOException {
         var session=request.getSession(false);
-        if (session==null || state==null || !state.equals(session.getAttribute("appleTicket")) || code==null) {
+        if (session==null || state==null || !state.equals(session.getAttribute("appleTicket"))) {
             redirect.failure(request,response,OAuthLoginRedirect.Error.OAUTH_FAILED); return;
+        }
+        if (code==null || request.getParameter("error")!=null) {
+            boolean cancelled="access_denied".equals(request.getParameter("error"))
+                    || "user_cancelled_authorize".equals(request.getParameter("error"));
+            redirect.mobileFailure(request,response,cancelled?OAuthLoginRedirect.Error.ACCESS_DENIED:
+                    OAuthLoginRedirect.Error.OAUTH_FAILED,grants,state,"apple");
+            return;
         }
         var nonce=(String) session.getAttribute("appleNonce");
         session.invalidate();
@@ -57,7 +64,7 @@ public class AppleLoginController {
             }
             response.sendRedirect(result.location());
         } catch(RuntimeException failed) {
-            redirect.failure(request,response,OAuthLoginRedirect.Error.OAUTH_FAILED);
+            redirect.mobileFailure(request,response,OAuthLoginRedirect.Error.OAUTH_FAILED,grants,state,"apple");
         }
     }
 }

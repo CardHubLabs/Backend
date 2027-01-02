@@ -8,10 +8,10 @@ import java.nio.*;
 import java.nio.charset.StandardCharsets;
 
 /** Re-encode decoded images without metadata. For WebP keep only pixel and animation chunks. */
-final class PublicPhoto {
+public final class PublicPhoto {
     private PublicPhoto() {}
 
-    static byte[] sanitize(String type, byte[] bytes) {
+    public static byte[] sanitize(String type, byte[] bytes) {
         try {
             if (type.equals("image/webp")) return webp(bytes);
             var image=ImageIO.read(new ByteArrayInputStream(bytes));

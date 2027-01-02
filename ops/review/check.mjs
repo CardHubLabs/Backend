@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import {apiOptions,optionalKeys,validateOptions} from '../optional-services.mjs';
 export const template = JSON.parse(readFileSync(new URL("./config.example.json", import.meta.url)));
 const domain = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const present = value => typeof value === "string" && !!value.trim() && value === value.trim()
@@ -9,7 +10,7 @@ const present = value => typeof value === "string" && !!value.trim() && value ==
 
 export function problems(c) {
   if (!c || typeof c !== "object" || Array.isArray(c)) return ["JSON"];
-  const bad = new Set();
+  const bad = new Set(validateOptions(c));
   const check = (key, condition) => { if (!condition) bad.add(key); };
   check("허용하지 않는 설정", Object.keys(c).every(k => Object.hasOwn(template,k) || k==="MOBILE"));
   if (c.MOBILE !== undefined) {
@@ -19,7 +20,7 @@ export function problems(c) {
       for(const k of ["APPLE_CLIENT_ID","APPLE_TEAM_ID","APPLE_KEY_ID","APPLE_PRIVATE_KEY_BASE64"]) check(k,present(m[k]));
   }
   for (const k of Object.keys(template)) {
-    if (typeof template[k] === "string") check(k, present(c[k]));
+    if (!optionalKeys.includes(k) && typeof template[k] === "string") check(k, present(c[k]));
   }
   check("AUDIENCE", ["internal", "examiner"].includes(c.AUDIENCE));
   check("TEST_CHECKOUT", typeof c.TEST_CHECKOUT === "boolean" && (c.AUDIENCE !== "examiner" || c.TEST_CHECKOUT));
@@ -73,7 +74,7 @@ export function render(c) {
   };
   const lines = v => Object.entries(v).map(([k,value])=>k+"="+value+"\n").join("");
   const pass = c.DB_PASSWORD.replace(/[\\:]/g,"\\$&");
-  return { "app.env":lines(app), "db.env":lines(db), "public.env":lines(pub),
+  return { "app.env":lines({...app,...apiOptions(c)}), "worker.env":lines({PSA_API_TOKEN:c.PSA_API_TOKEN||""}), "db.env":lines(db), "public.env":lines(pub),
     "db.pgpass":c.RDS_ENDPOINT+":5432:foil_review:foil_app:"+pass+"\n" };
 }
 

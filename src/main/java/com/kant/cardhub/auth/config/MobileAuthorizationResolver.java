@@ -11,7 +11,7 @@ final class MobileAuthorizationResolver implements OAuth2AuthorizationRequestRes
     private final DefaultOAuth2AuthorizationRequestResolver delegate;
     private final MobileGrants grants;
     private static final String ATTR = MobileAuthorizationResolver.class.getName();
-    private record Handoff(String state,String provider,String ticket) implements java.io.Serializable {}
+    record Handoff(String state,String provider,String ticket) implements java.io.Serializable {}
 
     MobileAuthorizationResolver(ClientRegistrationRepository registrations, MobileGrants grants) {
         this.grants=grants;
@@ -39,6 +39,16 @@ final class MobileAuthorizationResolver implements OAuth2AuthorizationRequestRes
             session.setAttribute(ATTR,new Handoff(authorization.getState(),provider,ticket));
         }
         return authorization;
+    }
+
+    static Handoff failedHandoff(HttpServletRequest request) {
+        var session=request.getSession(false);
+        if (session==null || !(session.getAttribute(ATTR) instanceof Handoff handoff)) return null;
+        if (!handoff.state().equals(request.getParameter("state")) ||
+                !request.getRequestURI().equals(request.getContextPath()+"/login/oauth2/code/"+handoff.provider()))
+            return null;
+        session.removeAttribute(ATTR);
+        return handoff;
     }
 
     static String ticket(HttpServletRequest request,String provider) {

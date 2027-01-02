@@ -39,6 +39,20 @@ public class MarketAudit {
         if (disputed(orderId)) throw new BusinessException(ErrorCode.CONFLICT, "진행 중인 거래 분쟁을 먼저 해결해 주세요.");
     }
 
+    /** Browser headers are ASCII. Accept UTF-8 percent encoding without interpreting '+' as whitespace. */
+    public static String accessReason(String header) {
+        if (header!=null && header.length()<=2250) {
+            try {
+                String decoded = org.springframework.web.util.UriUtils.decode(header,java.nio.charset.StandardCharsets.UTF_8);
+                if (!decoded.isBlank() && decoded.length()<=250 && decoded.indexOf('\uFFFD')<0
+                        && decoded.codePoints().noneMatch(Character::isISOControl)) return decoded;
+            } catch (IllegalArgumentException malformed) {
+                // Fail without recording malformed bytes.
+            }
+        }
+        throw new BusinessException(ErrorCode.VALIDATION_ERROR,"열람 사유를 입력해 주세요.");
+    }
+
     public static long offset(int page) {
         if (page < 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         return page * 50L;

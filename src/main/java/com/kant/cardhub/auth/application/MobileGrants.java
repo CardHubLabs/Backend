@@ -83,6 +83,20 @@ public class MobileGrants {
               """,TokenHash.sha256(ticket),provider)!=1) throw denied();
     }
 
+    // The client state comes only from the opened grant. Never forward provider descriptions or incoming URLs.
+    @Transactional
+    public String failed(String ticket,String provider,boolean cancelled) {
+        if (ticket==null || !ticket.matches("[A-Za-z0-9_-]{43}")) return null;
+        var states=db.queryForList("""
+            delete from mobile_grants where ticket_hash=? and provider=? and platform in ('IOS','ANDROID')
+              and opened_at is not null and code_hash is null and expires_at>now() returning client_state
+            """,String.class,TokenHash.sha256(ticket),provider);
+        if(states.isEmpty()) return null;
+        return org.springframework.web.util.UriComponentsBuilder.fromUriString(origin()+"/app/login")
+                .queryParam("error",cancelled?"access_denied":"oauth_failed")
+                .queryParam("state","{state}").encode().buildAndExpand(states.getFirst()).toUriString();
+    }
+
     @Transactional
     public BrowserResult authorized(String ticket,String provider,OAuth2User principal,String appleRefresh) {
         var grant = db.queryForList("""

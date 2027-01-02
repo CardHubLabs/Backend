@@ -21,6 +21,7 @@ public class SellerService {
     private final JdbcTemplate db;
     private final SensitiveDataCipher cipher;
     private final ActiveUserLock users;
+    private final com.kant.cardhub.user.application.TradeEligibility eligibility;
     private final MarketAudit audit;
     private final com.kant.cardhub.notification.application.NotificationService notifications;
 
@@ -107,6 +108,7 @@ public class SellerService {
     }
 
     public void requireReady(UUID sellerId) {
+        eligibility.require(sellerId,true);
         if (!profile(sellerId).ready()) throw new BusinessException(ErrorCode.SELLER_NOT_READY,
                 "개인 판매자 인증과 정산 계좌 확인을 완료해 주세요.");
     }

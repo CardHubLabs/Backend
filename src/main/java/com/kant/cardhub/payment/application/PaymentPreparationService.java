@@ -19,10 +19,13 @@ public class PaymentPreparationService {
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
     private final Clock clock;
+    private final com.kant.cardhub.user.application.TradeEligibility eligibility;
     private final com.kant.cardhub.operations.CheckoutPolicy checkout;
 
     public PaymentPreparationService(PaymentRepository paymentRepository, OrderRepository orderRepository, Clock clock,
-                                     com.kant.cardhub.operations.CheckoutPolicy checkout) {
+                                     com.kant.cardhub.operations.CheckoutPolicy checkout,
+                                     com.kant.cardhub.user.application.TradeEligibility eligibility) {
+        this.eligibility = eligibility;
         this.checkout = checkout;
         this.paymentRepository = paymentRepository;
         this.orderRepository = orderRepository;
@@ -65,7 +68,9 @@ public class PaymentPreparationService {
         if (order.getStatus()!=com.kant.cardhub.order.domain.OrderStatus.PAYMENT_PENDING)
             throw new BusinessException(ErrorCode.ORDER_INVALID_STATE);
         if (!clock.instant().isBefore(order.getReservationExpiresAt())) throw new BusinessException(ErrorCode.RESERVATION_EXPIRED);
-        if (checkout.blocked() || orderRepository.hasIneligibleItems(order.getId())) {
+        if (checkout.blocked() || orderRepository.hasIneligibleItems(order.getId())
+                || !eligibility.status(order.getBuyerId(),false).eligible()
+                || !eligibility.status(order.getSellerId(),true).eligible()) {
             ErrorCode reason=checkout.blocked()?ErrorCode.CHECKOUT_DISABLED:ErrorCode.SELLER_NOT_READY;
             order.markBlocked(reason.name());
             throw new CheckoutBlocked(reason);

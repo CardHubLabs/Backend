@@ -94,7 +94,7 @@ public class ShopController {
     public ApiResponse<Void> follow(@CurrentUserId UUID user,@PathVariable UUID id) {
         if(user.equals(id)) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         users.requireActive(user);
-        access.requireOpen(user,id);
+        access.requireContact(user,id);
         profile(id);
         db.update("insert into shop_follows(user_id,seller_id) values (?,?) on conflict do nothing",user,id);
         return ApiResponse.empty();

@@ -13,7 +13,7 @@ install -d -m 700 /run/foil-review /var/lib/foil
 install -d -m 700 -o 1000 -g 1000 /var/lib/foil/invites
 export CONFIG_DIR
 CONFIG_DIR=$(mktemp -d /run/foil-review/deploy.XXXXXXXX)
-trap 'rm -f -- "$CONFIG_DIR"/{app,db,public}.env "$CONFIG_DIR/db.pgpass"; rmdir -- "$CONFIG_DIR"' EXIT
+trap 'rm -f -- "$CONFIG_DIR"/{app,db,public,worker}.env "$CONFIG_DIR/db.pgpass"; rmdir -- "$CONFIG_DIR"' EXIT
 aws secretsmanager get-secret-value --region ap-northeast-2 --secret-id "$REVIEW_SECRET" \
   --query SecretString --output text | node check.mjs - "$CONFIG_DIR"
 read_field() { sed -n "s/^$1=//p" "$CONFIG_DIR/$2.env"; }
@@ -74,11 +74,12 @@ done
 compose ps --status running --services | grep -qx worker
 if [[ $1 == deploy ]]; then
   for attempt in {1..30}; do
-    jobs=$(review_db -v since="$start_time" -f worker-ready.sql)
-    [[ $jobs == 4 ]] && break
+    push=$(read_field CARDHUB_PUSH_ENABLED app)
+    jobs=$(review_db -v push="${push:-false}" -v since="$start_time" -f worker-ready.sql)
+    [[ $jobs == ready ]] && break
     sleep 3
   done
-  [[ $jobs == 4 ]] || { echo 'Worker did not report a successful run. Edge remains stopped.' >&2; exit 1; }
+  [[ $jobs == ready ]] || { echo 'Worker did not report a successful run. Edge remains stopped.' >&2; exit 1; }
 fi
 compose run --rm --no-deps edge nginx -t
 compose up -d --force-recreate --no-deps edge

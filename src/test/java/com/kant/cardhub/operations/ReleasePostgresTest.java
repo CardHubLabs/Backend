@@ -15,6 +15,8 @@ import com.kant.cardhub.payment.domain.RefundStatus;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.kant.cardhub.advertising.*;
+import com.kant.cardhub.user.application.VerificationController;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -46,6 +48,138 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("postgres-test")
 @EnabledIfEnvironmentVariable(named="TEST_DB_URL", matches="jdbc:postgresql://(localhost|127[.]0[.]0[.]1):[0-9]+/[a-z_]+_test")
 class ReleasePostgresTest {
+    @Autowired AdAdminController ads;
+    @Autowired AdMedia adMedia;
+    @Autowired VerificationController verification;
+
+    @Test
+    void anonymousAdCallsAreStatelessAndContactAccessRequiresRoleAndAuditedReason() throws Exception {
+        var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
+                .apply(springSecurity()).build();
+        mvc.perform(get("/api/v1/ads/home?platform=WEB").header("User-Agent","Browser")
+                .header("Authorization","Bearer malformed")).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control","no-store")).andExpect(header().doesNotExist("Set-Cookie"));
+        String buyerToken="Bearer "+authSessions.create(accounts.get(buyer),"web","127.0.0.1").accessToken();
+        String adminToken="Bearer "+authSessions.create(accounts.get(admin),"web","127.0.0.1").accessToken();
+        var contact=new AdAdminController.Contact("담당자","qa@foil.test","01000000000");
+        UUID id=ads.createAdvertiser(admin,new AdAdminController.Advertiser("Brand","Company",contact,
+                "https://foil.test/","",false,0)).data();
+        String path="/api/v1/admin/advertisers/"+id;
+        mvc.perform(get(path).header("Authorization",buyerToken)).andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization",adminToken)).andExpect(status().isBadRequest());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(path)
+                .header("Origin","http://localhost:3000").header("Access-Control-Request-Method","GET")
+                .header("Access-Control-Request-Headers","X-Access-Reason, Authorization")).andExpect(status().isOk());
+        mvc.perform(get(path).header("Authorization",adminToken).header("X-Access-Reason","bad%0Ainput"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path).header("Authorization",adminToken).header("X-Access-Reason",
+                org.springframework.web.util.UriUtils.encode("계약 검토",java.nio.charset.StandardCharsets.UTF_8)))
+                .andExpect(status().isOk());
+        assertThat(state("select reason from admin_audit_logs where action='AD_CONTACT_READ' and target_id=?",id))
+                .isEqualTo("계약 검토");
+    }
+
+    @Test
+    void consentAndServerVerifiedChallengesAreVersionedBoundAndSingleUse() {
+        var status=verification.eligibility(buyer,false).data();
+        assertThat(status.privacyAccepted()).isFalse();
+        var consent=new VerificationController.Consent(status.termsVersion(),status.privacyVersion(),true,true);
+        assertThatThrownBy(()->verification.accept(buyer,new VerificationController.Consent(
+                "expired",status.privacyVersion(),true,true))).isInstanceOf(BusinessException.class);
+        assertThat(verification.accept(buyer,consent).data().privacyAccepted()).isTrue();
+        verification.accept(buyer,consent);
+        assertThat(db.queryForObject("select count(*) from privacy_acceptances where user_id=?",Integer.class,buyer)).isOne();
+        var failed=verification.start(buyer).data();
+        assertThat(verification.complete(buyer,failed.id(),new VerificationController.Proof("invalid")).data().status())
+                .isEqualTo("FAILED");
+        var start=verification.start(buyer).data();
+        var proof=new VerificationController.Proof(start.testCode());
+        assertThatThrownBy(()->verification.complete(seller,start.id(),proof)).isInstanceOf(BusinessException.class);
+        assertThat(verification.complete(buyer,start.id(),proof).data().status()).isEqualTo("VERIFIED");
+        assertThatThrownBy(()->verification.complete(buyer,start.id(),proof)).isInstanceOf(BusinessException.class);
+        assertThat(verification.eligibility(buyer,false).data().verified()).isTrue();
+        db.update("update users set birth_date=birth_date+1 where id=?",buyer);
+        assertThat(verification.eligibility(buyer,false).data().verified()).isFalse();
+        var expired=verification.start(buyer).data();
+        db.update("update identity_verifications set expires_at=now()-interval '1 second' where id=?",expired.id());
+        assertThat(verification.verification(buyer).data().status()).isEqualTo("EXPIRED");
+        assertThatThrownBy(()->verification.complete(buyer,expired.id(),new VerificationController.Proof(expired.testCode())))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    private void transition(UUID id,String action,long version) {
+        ads.transition(admin,id,action,new AdAdminController.Action(version,"테스트 검토"));
+    }
+
+    @Test
+    void directBannersRequireReviewedAssetsPaymentAndOneTimeAnonymousEvents() throws Exception {
+        var service=new AdDelivery(db,java.util.Set.of(AdDelivery.Platform.WEB));
+        var contact=new AdAdminController.Contact("운영팀","owner@foil.test","01000000000");
+        var owner=ads.createAdvertiser(admin,new AdAdminController.Advertiser("Foil","회사",contact,
+                "https://foil.test","",true,0)).data();
+        assertThat(state("select contact_ciphertext from advertisers where id=?",owner)).doesNotContain("owner@foil.test");
+        assertThat(ads.advertiser(admin,owner,"계약 검토").data().toString()).contains("owner@foil.test");
+        var image=adMedia.upload("image/png",new java.io.ByteArrayInputStream(png(1)));
+        var now=java.time.Instant.now();
+        var draft=new AdAdminController.Campaign(owner,null,"후원","테스트 광고",image,image,
+                "https://foil.test/offer",java.util.Set.of(AdDelivery.Platform.WEB),now.minusSeconds(60),
+                now.plusSeconds(3600),100000,0);
+        assertThatThrownBy(()->ads.create(admin,new AdAdminController.Campaign(owner,null,"test","test",image,image,
+                "https://foil.test@other.test",draft.platforms(),draft.startsAt(),draft.endsAt(),100000,0)))
+                .isInstanceOf(BusinessException.class);
+        var first=ads.create(admin,draft).data();
+        var second=ads.create(admin,draft).data();
+        try {
+            for(UUID id:java.util.List.of(first,second)) {
+                transition(id,"submit",1);
+                transition(id,"approve",2);
+                assertThat(ads.details(id).data().get("status").asString()).isEqualTo("SCHEDULED");
+            }
+            assertThat(service.issue(AdDelivery.Platform.WEB)).isNull();
+            assertThatThrownBy(()->adMedia.image(image,false,"WEB")).isInstanceOf(BusinessException.class);
+            transition(first,"payment-confirm",3);
+            transition(first,"payment-confirm",3);
+            transition(second,"payment-confirm",3);
+            assertThat(adMedia.image(image,false,"WEB").getBody()).isNotEmpty();
+            assertThat(service.issue(AdDelivery.Platform.IOS)).isNull();
+            var issued=service.issue(AdDelivery.Platform.WEB);
+            assertThat(issued.label()).isEqualTo("광고");
+            service.record(issued.token(),false);
+            service.record(issued.token(),false);
+            service.record(issued.token(),true);
+            service.record(issued.token(),true);
+            var next=service.issue(AdDelivery.Platform.WEB);
+            service.record(next.token(),true);
+            for (UUID id:java.util.List.of(first,second)) {
+                assertThat(db.queryForObject("select impressions from ad_daily_stats where campaign_id=?",Long.class,id)).isOne();
+                assertThat(ads.report(id).getBody()).contains("WEB,1,1,100.00");
+                transition(id,"pause",4);
+            }
+            assertThat(service.issue(AdDelivery.Platform.WEB)).isNull();
+            transition(first,"resume",5);
+            var pending=service.issue(AdDelivery.Platform.WEB);
+            ads.edit(admin,first,new AdAdminController.Campaign(owner,null,"updated","alt",image,image,
+                    draft.destination(),draft.platforms(),draft.startsAt(),draft.endsAt(),100000,6));
+            assertThat(service.issue(AdDelivery.Platform.WEB)).isNull();
+            service.record(pending.token(),true);
+            assertThat(db.queryForObject("select clicks from ad_daily_stats where campaign_id=?",Long.class,first)).isOne();
+            assertThatThrownBy(()->transition(first,"approve",6)).isInstanceOf(BusinessException.class);
+            transition(first,"approve",7);
+            assertThat(service.issue(AdDelivery.Platform.WEB)).isNotNull();
+            ads.editAdvertiser(admin,owner,new AdAdminController.Advertiser("브랜드 수정","회사",contact,
+                    "https://foil.test","",true,1));
+            assertThat(service.issue(AdDelivery.Platform.WEB)).isNull();
+            assertThatThrownBy(()->transition(first,"approve",8)).isInstanceOf(BusinessException.class);
+            transition(first,"approve",9);
+            db.update("update ad_campaigns set ends_at=now() where id=?",first);
+            assertThat(service.issue(AdDelivery.Platform.WEB)).isNull();
+            transition(second,"cancel",6);
+            assertThat(ads.dashboard().data().toString()).contains("confirmed_krw");
+        } finally {
+            db.update("update advertisers set enabled=false where id=?",owner);
+        }
+    }
+
     @Autowired com.kant.cardhub.auth.application.MobileGrants grants;
     @Autowired com.kant.cardhub.mobile.MobileCheckout checkout;
     @Autowired com.kant.cardhub.mobile.MemberController members;
@@ -82,6 +216,22 @@ class ReleasePostgresTest {
         assertThat(exchange.tokens().accessToken()).isNotBlank();
         assertThatThrownBy(()->grants.authorized(ticket,"apple",principal,"sample-provider-credential"))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void appCancellationOnlyUsesTheMatchingOpenedGrantOnce() {
+        String ticket=com.kant.cardhub.auth.application.MobileGrants.random();
+        String state=com.kant.cardhub.auth.application.MobileGrants.random();
+        db.update("""
+            insert into mobile_grants(ticket_hash,platform,provider,challenge,client_state,expires_at)
+            values(?,'IOS','apple',?,?,now()+interval '10 minutes')
+            """,com.kant.cardhub.auth.application.TokenHash.sha256(ticket),state,state);
+        assertThat(grants.failed(ticket,"apple",true)).isNull();
+        grants.open(ticket,"apple");
+        assertThat(grants.failed(ticket,"google",true)).isNull();
+        assertThat(grants.failed(ticket,"apple",true)).isEqualTo(
+            "https://review.foil.test/app/login?error=access_denied&state="+state);
+        assertThat(grants.failed(ticket,"apple",false)).isNull();
     }
 
     @Test
@@ -771,6 +921,31 @@ class ReleasePostgresTest {
     }
 
     @Test
+    void businessWithdrawalRightSurvivesConfirmationAndEvidenceIsPurgedOnlyAfterResolution() throws Exception {
+        approveBusiness();
+        var order=draft(null);
+        confirm(order);
+        db.update("update business_orders set withdraw_until=now()+interval '1 day' where order_id=?",order.getId());
+        assertThat(withdrawals.request(buyer).status()).isEqualTo("PENDING");
+        withdrawals.cancel(buyer);
+        var ticket=support.create(buyer,new SupportService.Request(SupportService.Category.OTHER,null,null,null,"테스트"));
+        var request=new org.springframework.mock.web.MockHttpServletRequest();
+        request.setContentType("image/png");
+        request.setContent(png(2));
+        UUID file=cases.upload(buyer,ticket,request).data();
+        var worker=new PrivacyWorker(db,null);
+        worker.purge(30);
+        assertThat(cases.download(buyer,ticket,file,null).getBody()).isNotEmpty();
+        db.update("update support_tickets set status='RESOLVED', resolved_at=now()-interval '40 days' where id=?",ticket);
+        assertThat(worker.purge(0)).isZero();
+        assertThat(cases.download(buyer,ticket,file,null).getBody()).isNotEmpty();
+        worker.purge(30);
+        assertThatThrownBy(()->cases.download(buyer,ticket,file,null)).isInstanceOf(BusinessException.class);
+        assertThat(db.queryForObject("select content is null and purged_at is not null from support_evidence where id=?",
+                Boolean.class,file)).isTrue();
+    }
+
+    @Test
     void returnAfterBusinessTransferRecordsRecoveryWithoutRewritingBankReceipt() {
         approveBusiness();
         var order=draft(null);
@@ -1287,8 +1462,12 @@ class ReleasePostgresTest {
         request.setContentType("image/png");
         request.setContent(png(1));
         var file=cases.upload(buyer,ticket,request).data();
-        assertThat(cases.download(seller,ticket,file).getBody()).isEqualTo(png(1));
-        assertThatThrownBy(()->cases.download(UUID.randomUUID(),ticket,file)).isInstanceOf(BusinessException.class);
+        assertThat(cases.download(buyer,ticket,file,null).getBody()).isNotEmpty();
+        assertThat(cases.thread(seller,ticket).data().evidence()).isEmpty();
+        assertThatThrownBy(()->cases.download(seller,ticket,file,null)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(()->cases.download(admin,ticket,file,null)).isInstanceOf(BusinessException.class);
+        assertThat(cases.download(admin,ticket,file,"분쟁 검토").getBody()).isNotEmpty();
+        assertThatThrownBy(()->cases.download(UUID.randomUUID(),ticket,file,null)).isInstanceOf(BusinessException.class);
         cases.request(buyer,order.getId(),new CaseController.ReturnRequest(ticket,"파손"));
         cases.decide(admin,ticket,new CaseController.Decision(true,"반송 필요"));
         assertThatThrownBy(()->requests.adminRefund(admin,order.getId(),"반품중")).isInstanceOf(BusinessException.class);

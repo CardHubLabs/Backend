@@ -9,10 +9,16 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class AppReleasePolicy {
     private final JdbcTemplate db;
+    private final org.springframework.core.env.Environment env;
+
+    public boolean configured(String platform) {
+        return ("IOS".equals(platform) || "ANDROID".equals(platform))
+                && env.getProperty("CARDHUB_"+platform+"_ENABLED",Boolean.class,!env.matchesProfiles("prod"));
+    }
 
     // The signed session identifies the platform. The build header only controls compatibility.
     public boolean allowed(String platform,String build) {
-        if (build==null || !build.matches("[1-9][0-9]{0,9}")) return false;
+        if (!configured(platform) || build==null || !build.matches("[1-9][0-9]{0,9}")) return false;
         return Boolean.TRUE.equals(db.queryForObject("""
             select exists(select from app_releases where platform=? and features_enabled
                          and not maintenance and min_build<=?)

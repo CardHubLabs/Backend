@@ -16,16 +16,23 @@ import org.springframework.web.bind.annotation.*;
 public class WorkQueueController {
     private final JdbcTemplate db;
     private final MarketAudit audit;
+    @org.springframework.beans.factory.annotation.Value("${cardhub.push.enabled:false}")
+    private boolean push;
     private final ReviewMode mode;
     private final com.kant.cardhub.payment.infrastructure.TossPaymentProperties payments;
 
-    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT, REPORT_OVERDUE, ITEM_REFUND, RECOVERY, VARIANT_REVIEW, CERT_WARNING }
+    public enum WorkKind { UNSHIPPED, DELIVERY_DELAY, PAYMENT, REFUND, SUPPORT, RISK, FREIGHT, PRINTING, WATCH, PAYOUT, DELIVERY_EXCEPTION, REVIEW_REPORT, REPORT_OVERDUE, ITEM_REFUND, RECOVERY, VARIANT_REVIEW, CERT_WARNING, AD_REVIEW, AD_EXPIRING, WITHDRAWAL_OVERDUE }
     public record Queue(Map<String,Long> counts, List<Map<String,Object>> items, int page,List<Worker> workers) {}
     public record Worker(String name,java.time.Instant lastRanAt,int failed,int processed,int expectedEverySeconds,boolean stale) {}
 
     private static final String WORK = """
         select 'UNSHIPPED' as kind,id,id as order_id,ship_by as since from orders
             where status='PAID' and ship_by<now() and not dispute_open
+        union all select 'AD_REVIEW',id,null,created_at from ad_inventory where status='REVIEW'
+        union all select 'AD_EXPIRING',id,null,ends_at from ad_inventory
+            where status='ACTIVE' and ends_at<=now()+interval '7 days'
+        union all select 'WITHDRAWAL_OVERDUE',user_id,null,next_check from withdrawal_requests
+            where next_check<now()-interval '30 minutes'
         union all select 'DELIVERY_DELAY',order_id,order_id,shipped_at from delayed_shipments
         union all select 'PAYMENT',p.id,p.order_id,p.created_at from payments p
             where p.status in ('UNKNOWN','CONFIRMING') and (p.manual_review_required or p.created_at<now()-interval '4 hours')
@@ -74,10 +81,14 @@ public class WorkQueueController {
                 mode.allowTransfers(),"toss".equals(payments.provider()),actor,actor,
                 kind==null?null:kind.name(),kind==null?null:kind.name(),MarketAudit.offset(page));
         return ApiResponse.success(new Queue(counts,rows,page,db.query("""
-                select *,last_ran_at is null or last_ran_at<now()-interval '1 second'*3*expected_seconds stale
-                from worker_health order by name
+                select name,expected_seconds,last_ran_at,failed,processed,stale
+                from required_worker_health where name<>'device-push' or ?
+                union all select name,expected_seconds,last_ran_at,failed,processed,
+                     last_ran_at is null or last_ran_at<now()-interval '1 second'*3*expected_seconds
+                from worker_health w where not exists(select from required_worker_health where name=w.name)
+                order by name
                 """,(r,n)->new Worker(r.getString("name"),r.getObject("last_ran_at",java.time.OffsetDateTime.class)==null?
-                null:r.getTimestamp("last_ran_at").toInstant(),r.getInt("failed"),r.getInt("processed"),r.getInt("expected_seconds"),r.getBoolean("stale")))));
+                null:r.getTimestamp("last_ran_at").toInstant(),r.getInt("failed"),r.getInt("processed"),r.getInt("expected_seconds"),r.getBoolean("stale")),push)));
     }
 
     @PostMapping("/orders/{id}/watch-review")
